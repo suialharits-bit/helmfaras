@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:padding="8dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/tv_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Product Name"
+            android:textStyle="bold"
+            android:textColor="@color/black"
+            android:textSize="14sp"/>
+        <TextView
+            android:id="@+id/tv_variant"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Variant"
+            android:textSize="12sp"
+            android:textColor="@color/black"/>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_cost_price"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Rp 500,000"
+        android:textSize="12sp"
+        android:textColor="@color/black"
+        android:layout_marginEnd="8dp"/>
+
+    <TextView
+        android:id="@+id/et_price"
+        android:layout_width="100dp"
+        android:layout_height="wrap_content"
+        android:text="Rp 0"
+        android:textSize="14sp"
+        android:textColor="@color/black"
+        android:gravity="end"
+        android:background="@drawable/bg_autocomplete_popup"
+        android:padding="8dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"/>
+    <requestFocus />
+</LinearLayout>

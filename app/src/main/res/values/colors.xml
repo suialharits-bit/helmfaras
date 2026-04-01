@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    
+    <!-- Monochromatic Professional Theme (Gray Base) -->
+    <color name="gray_primary">#212121</color> <!-- Very Dark Gray / Near Black -->
+    <color name="gray_secondary">#424242</color> <!-- Dark Gray -->
+    <color name="gray_light">#757575</color> <!-- Medium Gray -->
+    <color name="gray_bg_light">#EEEEEE</color> <!-- Darker Light Gray Base -->
+    <color name="gray_bg_dark">#BDBDBD</color> <!-- Much Darker Gray for cards/sections -->
+    
+    <color name="gray_bg">#EEEEEE</color>
+    <color name="text_primary">#212121</color>
+    <color name="text_secondary">#757575</color>
+    
+    <!-- Utility Colors -->
+    <color name="green_primary">#2E7D32</color> <!-- Keeping for success/positive values -->
+    <color name="red_error">#D32F2F</color> <!-- For errors/negative values -->
+</resources>

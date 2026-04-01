@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/nav_pos">
+
+    <fragment
+        android:id="@+id/nav_pos"
+        android:name="com.example.helmfaras.ui.PosFragment"
+        android:label="Kasir" />
+
+    <fragment
+        android:id="@+id/nav_product"
+        android:name="com.example.helmfaras.ui.ProductListFragment"
+        android:label="Produk List" />
+        
+    <fragment
+        android:id="@+id/nav_add_product"
+        android:name="com.example.helmfaras.ui.ProductFragment"
+        android:label="Tambah Produk" />
+
+    <fragment
+        android:id="@+id/nav_history"
+        android:name="com.example.helmfaras.ui.HistoryFragment"
+        android:label="Riwayat" />
+    <fragment
+        android:id="@+id/nav_report"
+        android:name="com.example.helmfaras.ui.ReportFragment"
+        android:label="Laporan" />
+    <fragment
+        android:id="@+id/nav_kas"
+        android:name="com.example.helmfaras.ui.KasFragment"
+        android:label="Kas" />
+    
+    <fragment
+        android:id="@+id/nav_expense_detail"
+        android:name="com.example.helmfaras.ui.ExpenseDetailFragment"
+        android:label="Detail Pengeluaran" />
+    
+    <fragment
+        android:id="@+id/nav_transaction_detail"
+        android:name="com.example.helmfaras.ui.TransactionDetailFragment"
+        android:label="Detail Omset" />
+
+</navigation>

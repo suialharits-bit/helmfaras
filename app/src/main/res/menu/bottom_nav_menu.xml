@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_product"
+        android:icon="@drawable/produk"
+        android:title="Produk" />
+    <item
+        android:id="@+id/nav_history"
+        android:icon="@drawable/riwayat"
+        android:title="Riwayat" />
+    <item
+        android:id="@+id/nav_pos"
+        android:icon="@drawable/kasir"
+        android:title="Kasir" />
+    <item
+        android:id="@+id/nav_report"
+        android:icon="@drawable/profit"
+        android:title="Laporan" />
+    <item
+        android:id="@+id/nav_kas"
+        android:icon="@drawable/kas"
+        android:title="Kas" />
+</menu>
