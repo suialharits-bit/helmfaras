@@ -66,8 +66,9 @@ class KasFragment : Fragment() {
 
         // Setup ViewModel
         val db = com.example.helmfaras.data.local.AppDatabase.getDatabase(requireContext())
-        val repository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val factory = HelmViewModelFactory(repository)
+        val roomRepository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+        val firebaseRepository = com.example.helmfaras.data.repository.FirebaseRepository(com.google.firebase.firestore.FirebaseFirestore.getInstance())
+        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
         viewModel = androidx.lifecycle.ViewModelProvider(this, factory)[MainViewModel::class.java]
 
         updateDateButtonText()

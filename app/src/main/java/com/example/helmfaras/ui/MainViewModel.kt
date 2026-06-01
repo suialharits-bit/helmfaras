@@ -10,9 +10,70 @@ import com.example.helmfaras.data.local.entity.ProductVariant
 import com.example.helmfaras.data.local.entity.TransactionHeader
 import com.example.helmfaras.data.local.entity.TransactionItem
 import com.example.helmfaras.data.repository.HelmRepository
+import com.example.helmfaras.data.repository.FirebaseRepository
 import kotlinx.coroutines.launch
+import android.util.Log
 
-class MainViewModel(private val repository: HelmRepository) : ViewModel() {
+class MainViewModel(
+    private val roomRepository: HelmRepository,
+    private val repository: FirebaseRepository
+) : ViewModel() {
+
+    fun migrateDataFromRoomToFirebase(onComplete: (Int, Int, Int) -> Unit) {
+        viewModelScope.launch {
+            val roomMasters = roomRepository.getAllMasters()
+            val roomVariants = roomRepository.getAllVariants()
+            val roomHeaders = roomRepository.getAllTransactions()
+            val roomExpenses = roomRepository.getAllExpenses()
+
+            if (roomMasters.isEmpty()) {
+                onComplete(0, 0, 0)
+                return@launch
+            }
+
+            // Ambil ID yang sudah ada di Firestore untuk menghindari duplikasi
+            val fbMasterIds = try {
+                repository.getAllMasters().map { it.id }.toSet()
+            } catch (e: Exception) {
+                Log.e("Migration", "Gagal ambil data Firestore: ${e.message}")
+                onComplete(0, 0, 0)
+                return@launch
+            }
+            val fbVariantIds = try {
+                repository.getAllVariants().map { it.id }.toSet()
+            } catch (e: Exception) { emptySet() }
+            val fbHeaderIds = try {
+                repository.getAllTransactions().map { it.id }.toSet()
+            } catch (e: Exception) { emptySet() }
+            val fbExpenseIds = try {
+                repository.getAllExpenses().map { it.id }.toSet()
+            } catch (e: Exception) { emptySet() }
+
+            // Upload hanya yang belum ada di Firestore (merge by ID)
+            var uploadedMasters = 0
+            var uploadedHeaders = 0
+            var uploadedExpenses = 0
+
+            roomMasters.filter { it.id !in fbMasterIds }.forEach {
+                repository.addProductMaster(it)
+                uploadedMasters++
+            }
+            roomVariants.filter { it.id !in fbVariantIds }.forEach {
+                repository.addProductVariant(it)
+            }
+            roomHeaders.filter { it.id !in fbHeaderIds }.forEach { header ->
+                val items = roomRepository.getTransactionItems(header.id)
+                repository.saveTransaction(header, items)
+                uploadedHeaders++
+            }
+            roomExpenses.filter { it.id !in fbExpenseIds }.forEach {
+                repository.addExpense(it)
+                uploadedExpenses++
+            }
+
+            onComplete(uploadedMasters, uploadedHeaders, uploadedExpenses)
+        }
+    }
 
     // --- Product Management State ---
 
@@ -147,15 +208,23 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     // Functions
     fun loadMasters() {
         viewModelScope.launch {
-            _allMasters.value = repository.getAllMasters()
+            try {
+                _allMasters.value = repository.getAllMasters()
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "loadMasters error: ${e.message}", e)
+            }
         }
     }
 
     fun loadDistinctValues() {
         viewModelScope.launch {
-            _distinctBrands.value = repository.getDistinctBrands()
-            _distinctColors.value = repository.getDistinctColors()
-            _distinctSizes.value = repository.getDistinctSizes()
+            try {
+                _distinctBrands.value = repository.getDistinctBrands()
+                _distinctColors.value = repository.getDistinctColors()
+                _distinctSizes.value = repository.getDistinctSizes()
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "loadDistinctValues error: ${e.message}", e)
+            }
         }
     }
     
@@ -165,22 +234,31 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
 
     fun loadPosProducts() {
         viewModelScope.launch {
-            val masters = repository.getAllMasters()
-            val variants = repository.getAllVariants()
-            
-            val items = masters.map { master ->
-                val masterVariants = variants.filter { it.masterId == master.id }
-                val price = masterVariants.minOfOrNull { it.price } ?: 0.0
-                val cost = masterVariants.minOfOrNull { it.costPrice } ?: 0.0
-                PosProductItem(master, price, cost)
-            }.sortedBy { it.displayPrice }
-            _posProducts.value = items
+            try {
+                val masters = repository.getAllMasters()
+                val variants = repository.getAllVariants()
+                
+                val items = masters.map { master ->
+                    val masterVariants = variants.filter { it.masterId == master.id }
+                    val price = masterVariants.minOfOrNull { it.price } ?: 0.0
+                    val cost = masterVariants.minOfOrNull { it.costPrice } ?: 0.0
+                    PosProductItem(master, price, cost)
+                }.sortedBy { it.displayPrice }
+                _posProducts.value = items
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "loadPosProducts error: ${e.message}", e)
+                _posProducts.value = emptyList()
+            }
         }
     }
 
     fun loadVariantsByMaster(masterId: Int) {
         viewModelScope.launch {
-            _variantsForMaster.value = repository.getVariantsByMaster(masterId)
+            try {
+                _variantsForMaster.value = repository.getVariantsByMaster(masterId)
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "loadVariantsByMaster error: ${e.message}", e)
+            }
         }
     }
     
@@ -541,62 +619,72 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
 
     fun loadHistory(date: Long? = null, month: Int? = null, year: Int? = null) {
         viewModelScope.launch {
-            val headers = when {
-                month != null && year != null -> {
-                    repository.getTransactionsByMonth(month, year)
+            try {
+                val headers = when {
+                    month != null && year != null -> {
+                        repository.getTransactionsByMonth(month, year)
+                    }
+                    date == null -> {
+                        // Limit to last 5 days
+                        val cal = java.util.Calendar.getInstance()
+                        cal.add(java.util.Calendar.DAY_OF_YEAR, -4)
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                        cal.set(java.util.Calendar.MINUTE, 0)
+                        cal.set(java.util.Calendar.SECOND, 0)
+                        cal.set(java.util.Calendar.MILLISECOND, 0)
+                        val start = cal.timeInMillis
+                        val end = System.currentTimeMillis() // Until now
+                        
+                        repository.getTransactionsByDateRange(start, end)
+                    }
+                    else -> {
+                        repository.getTransactionsByDate(date)
+                    }
                 }
-                date == null -> {
-                    // Limit to last 5 days
-                    val cal = java.util.Calendar.getInstance()
-                    cal.add(java.util.Calendar.DAY_OF_YEAR, -4)
-                    cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    cal.set(java.util.Calendar.MINUTE, 0)
-                    cal.set(java.util.Calendar.SECOND, 0)
-                    cal.set(java.util.Calendar.MILLISECOND, 0)
-                    val start = cal.timeInMillis
-                    val end = System.currentTimeMillis() // Until now
-                    
-                    repository.getTransactionsByDateRange(start, end)
+                
+                val transactionIds = headers.map { it.id }
+                val allItems = if (transactionIds.isNotEmpty()) {
+                    repository.getItemsForTransactions(transactionIds)
+                } else {
+                    emptyList()
                 }
-                else -> {
-                    repository.getTransactionsByDate(date)
+                val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
+                
+                val displayItems = headers.map { header ->
+                    val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                    val summary = items.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}] (${it.quantity}x)" }
+                    TransactionDisplayItem(header, summary)
                 }
+                _transactionHistory.value = displayItems
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "loadHistory error: ${e.message}", e)
+                _transactionHistory.value = emptyList()
             }
-            
-            val transactionIds = headers.map { it.id }
-            val allItems = if (transactionIds.isNotEmpty()) {
-                repository.getItemsForTransactions(transactionIds)
-            } else {
-                emptyList()
-            }
-            val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
-            
-            val displayItems = headers.map { header ->
-                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
-                val summary = items.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}] (${it.quantity}x)" }
-                TransactionDisplayItem(header, summary)
-            }
-            _transactionHistory.value = displayItems
         }
     }
 
     fun loadHistoryByMonth(month: Int, year: Int) {
         viewModelScope.launch {
-            val headers = repository.getTransactionsByMonth(month, year)
-            val transactionIds = headers.map { it.id }
-            val allItems = if (transactionIds.isNotEmpty()) {
-                repository.getItemsForTransactions(transactionIds)
-            } else {
-                emptyList()
+            try {
+                val headers = repository.getTransactionsByMonth(month, year)
+                val transactionIds = headers.map { it.id }
+                val allItems = if (transactionIds.isNotEmpty()) {
+                    repository.getItemsForTransactions(transactionIds)
+                } else {
+                    emptyList()
+                }
+                val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
+                
+                val displayItems = headers.map { header ->
+                    val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                    val summary = items.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}] (${it.quantity}x)" }
+                    TransactionDisplayItem(header, summary)
+                }
+                _transactionHistory.value = displayItems
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "loadHistoryByMonth error: ${e.message}", e)
+                _transactionHistory.value = emptyList()
             }
-            val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
-            
-            val displayItems = headers.map { header ->
-                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
-                val summary = items.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}] (${it.quantity}x)" }
-                TransactionDisplayItem(header, summary)
-            }
-            _transactionHistory.value = displayItems
         }
     }
 
@@ -1053,15 +1141,19 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
 
     fun loadCashBalance() {
         viewModelScope.launch {
-            val totalIncome = repository.getTotalCashIncomeAllTime()
-            val totalExpense = repository.getTotalExpenseCashAllTime()
-            val totalManualIncome = repository.getTotalManualIncomeCashAllTime()
-            
-            val totalInc = totalIncome + totalManualIncome
-            
-            _totalCashIncome.value = totalInc
-            _totalCashExpense.value = totalExpense
-            _totalCashBalance.value = totalInc - totalExpense
+            try {
+                val totalIncome = repository.getTotalCashIncomeAllTime()
+                val totalExpense = repository.getTotalExpenseCashAllTime()
+                val totalManualIncome = repository.getTotalManualIncomeCashAllTime()
+                
+                val totalInc = totalIncome + totalManualIncome
+                
+                _totalCashIncome.value = totalInc
+                _totalCashExpense.value = totalExpense
+                _totalCashBalance.value = totalInc - totalExpense
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "loadCashBalance error: ${e.message}", e)
+            }
         }
     }
 
@@ -1162,11 +1254,14 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     }
 }
 
-class HelmViewModelFactory(private val repository: HelmRepository) : ViewModelProvider.Factory {
+class HelmViewModelFactory(
+    private val roomRepository: HelmRepository,
+    private val firebaseRepository: FirebaseRepository
+) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(MainViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return MainViewModel(repository) as T
+            return MainViewModel(roomRepository, firebaseRepository) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

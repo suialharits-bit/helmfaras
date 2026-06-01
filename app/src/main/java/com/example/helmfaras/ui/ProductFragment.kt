@@ -17,6 +17,8 @@ import com.example.helmfaras.R
 import com.example.helmfaras.data.local.AppDatabase
 import com.example.helmfaras.data.local.entity.ProductVariant
 import com.example.helmfaras.data.repository.HelmRepository
+import com.example.helmfaras.data.repository.FirebaseRepository
+import com.google.firebase.firestore.FirebaseFirestore
 import com.example.helmfaras.databinding.ActivityProductBinding
 import com.example.helmfaras.ui.adapter.TempVariantAdapter
 import com.google.android.material.textfield.TextInputLayout
@@ -42,8 +44,9 @@ class ProductFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         val db = AppDatabase.getDatabase(requireContext())
-        val repository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val factory = HelmViewModelFactory(repository)
+        val roomRepository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+        val firebaseRepository = FirebaseRepository(FirebaseFirestore.getInstance())
+        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
         viewModel = ViewModelProvider(this, factory)[MainViewModel::class.java]
 
         setupAdapter()

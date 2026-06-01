@@ -9,6 +9,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.helmfaras.data.local.AppDatabase
 import com.example.helmfaras.data.repository.HelmRepository
+import com.example.helmfaras.data.repository.FirebaseRepository
+import com.google.firebase.firestore.FirebaseFirestore
 import com.example.helmfaras.R
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -45,8 +47,9 @@ class HistoryFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         
         val db = AppDatabase.getDatabase(requireContext())
-        val repository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val factory = HelmViewModelFactory(repository)
+        val roomRepository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+        val firebaseRepository = FirebaseRepository(FirebaseFirestore.getInstance())
+        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
         viewModel = ViewModelProvider(this, factory)[MainViewModel::class.java]
 
         binding.btnBack.visibility = View.GONE

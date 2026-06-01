@@ -51,8 +51,9 @@ class PosFragment : Fragment() {
 
             // Initialize ViewModel
             val db = com.example.helmfaras.data.local.AppDatabase.getDatabase(requireContext())
-            val repository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-            val factory = HelmViewModelFactory(repository)
+            val roomRepository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+            val firebaseRepository = com.example.helmfaras.data.repository.FirebaseRepository(com.google.firebase.firestore.FirebaseFirestore.getInstance())
+            val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
             val viewModel = androidx.lifecycle.ViewModelProvider(this, factory)[MainViewModel::class.java]
             
             val btnAddTempItem = view.findViewById<View>(R.id.btn_add_temp_item)
@@ -652,8 +653,9 @@ class PosFragment : Fragment() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         val db = com.example.helmfaras.data.local.AppDatabase.getDatabase(requireContext())
-        val repository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val factory = HelmViewModelFactory(repository)
+        val roomRepository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+        val firebaseRepository = com.example.helmfaras.data.repository.FirebaseRepository(com.google.firebase.firestore.FirebaseFirestore.getInstance())
+        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
         val viewModel = androidx.lifecycle.ViewModelProvider(this, factory)[MainViewModel::class.java]
 
         lifecycleScope.launch {
@@ -787,8 +789,9 @@ class PosFragment : Fragment() {
 
         // Setup ViewModel
         val db = com.example.helmfaras.data.local.AppDatabase.getDatabase(requireContext())
-        val repository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val factory = HelmViewModelFactory(repository)
+        val roomRepository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+        val firebaseRepository = com.example.helmfaras.data.repository.FirebaseRepository(com.google.firebase.firestore.FirebaseFirestore.getInstance())
+        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
         val viewModel = androidx.lifecycle.ViewModelProvider(this, factory)[MainViewModel::class.java]
 
         // Load Variants
@@ -864,8 +867,9 @@ class PosFragment : Fragment() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         val db = com.example.helmfaras.data.local.AppDatabase.getDatabase(requireContext())
-        val repository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val factory = HelmViewModelFactory(repository)
+        val roomRepository = com.example.helmfaras.data.repository.HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+        val firebaseRepository = com.example.helmfaras.data.repository.FirebaseRepository(com.google.firebase.firestore.FirebaseFirestore.getInstance())
+        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
         val viewModel = androidx.lifecycle.ViewModelProvider(this, factory)[MainViewModel::class.java]
 
         // Setup AutoComplete for Color/Size

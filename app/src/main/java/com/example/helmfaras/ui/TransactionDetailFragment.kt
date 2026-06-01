@@ -9,6 +9,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.helmfaras.data.local.AppDatabase
 import com.example.helmfaras.data.repository.HelmRepository
+import com.example.helmfaras.data.repository.FirebaseRepository
+import com.google.firebase.firestore.FirebaseFirestore
 import com.example.helmfaras.databinding.FragmentTransactionDetailBinding
 import com.example.helmfaras.ui.adapter.HistoryAdapter
 
@@ -38,8 +40,9 @@ class TransactionDetailFragment : Fragment() {
 
     private fun setupViewModel() {
         val db = AppDatabase.getDatabase(requireContext())
-        val repository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val factory = HelmViewModelFactory(repository)
+        val roomRepository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+        val firebaseRepository = FirebaseRepository(FirebaseFirestore.getInstance())
+        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
         viewModel = ViewModelProvider(requireActivity(), factory)[MainViewModel::class.java]
     }
 
