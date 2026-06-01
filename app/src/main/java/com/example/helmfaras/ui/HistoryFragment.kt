@@ -21,6 +21,17 @@ class HistoryFragment : Fragment() {
     private var selectedDateTimestamp: Long? = null
     private var isDpFilterActive: Boolean = false
 
+    private val requestBluetoothPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val granted = permissions.entries.all { it.value }
+        if (granted) {
+            com.example.helmfaras.utils.PrintHelper.openPrinterSettings(requireContext())
+        } else {
+            android.widget.Toast.makeText(requireContext(), "Izin Bluetooth diperlukan untuk menyambung ke printer", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -110,18 +121,7 @@ class HistoryFragment : Fragment() {
                 android.Manifest.permission.ACCESS_FINE_LOCATION
             )
         }
-        requestPermissions(permissions, 102)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 102) {
-            if (grantResults.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
-                com.example.helmfaras.utils.PrintHelper.openPrinterSettings(requireContext())
-            } else {
-                android.widget.Toast.makeText(requireContext(), "Izin Bluetooth diperlukan untuk menyambung ke printer", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
+        requestBluetoothPermissionLauncher.launch(permissions)
     }
     
     override fun onDestroyView() {
@@ -231,7 +231,7 @@ class HistoryFragment : Fragment() {
         // Tampilkan banner DP jika belum lunas
         if (!transaction.isPaidOff) {
             layoutDpStatus.visibility = android.view.View.VISIBLE
-            val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             val sisa = transaction.totalAmount - transaction.dpAmount
             val formatRp = { amt: Double -> nf.format(amt).replace("Rp", "Rp ").replace(",00", "") }
             tvDpStatus.text = "⏳ DP — Belum Lunas\nDP: ${formatRp(transaction.dpAmount)}  |  Sisa: ${formatRp(sisa)}"
@@ -310,7 +310,7 @@ class HistoryFragment : Fragment() {
         originalTransaction: com.example.helmfaras.data.local.entity.TransactionHeader,
         items: List<com.example.helmfaras.data.local.entity.TransactionItem>
     ) {
-        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val formatRp = { amt: Double -> nf.format(amt).replace("Rp", "Rp ").replace(",00", "") }
 
         // Build label untuk setiap item: "KYT NFR [Merah - L] x2 — Rp 350.000"
@@ -345,7 +345,7 @@ class HistoryFragment : Fragment() {
         oldItems: List<com.example.helmfaras.data.local.entity.TransactionItem>,
         exchangeCart: MutableList<MainViewModel.ExchangeNewItem> = mutableListOf()
     ) {
-        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val formatRp = { amt: Double -> nf.format(amt).replace("Rp", "Rp ").replace(",00", "") }
         val oldTotal = oldItems.sumOf { it.priceSnapshot * it.quantity }
 
@@ -471,7 +471,7 @@ class HistoryFragment : Fragment() {
         oldItems: List<com.example.helmfaras.data.local.entity.TransactionItem>,
         exchangeCart: MutableList<MainViewModel.ExchangeNewItem>
     ) {
-        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val formatRp = { amt: Double -> nf.format(amt).replace("Rp", "Rp ").replace(",00", "") }
 
         lifecycleScope.launch {
@@ -541,7 +541,7 @@ class HistoryFragment : Fragment() {
         variant: com.example.helmfaras.data.local.entity.ProductVariant,
         productName: String
     ) {
-        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val formatRp = { amt: Double -> nf.format(amt).replace("Rp", "Rp ").replace(",00", "") }
         val varLabel = when {
             variant.color.isNotEmpty() && variant.size.isNotEmpty() -> "${variant.color} - ${variant.size}"
@@ -617,7 +617,7 @@ class HistoryFragment : Fragment() {
         oldItems: List<com.example.helmfaras.data.local.entity.TransactionItem>,
         exchangeCart: List<MainViewModel.ExchangeNewItem>
     ) {
-        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val formatRp = { amt: Double -> nf.format(amt).replace("Rp", "Rp ").replace(",00", "") }
 
         val oldTotal = oldItems.sumOf { it.priceSnapshot * it.quantity }
@@ -721,7 +721,7 @@ class HistoryFragment : Fragment() {
         transaction: com.example.helmfaras.data.local.entity.TransactionHeader,
         parentDialog: androidx.appcompat.app.AlertDialog
     ) {
-        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val nf = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val formatRp = { amt: Double -> nf.format(amt).replace("Rp", "Rp ").replace(",00", "") }
         val sisa = transaction.totalAmount - transaction.dpAmount
 

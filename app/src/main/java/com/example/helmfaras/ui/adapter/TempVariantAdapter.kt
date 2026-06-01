@@ -22,7 +22,7 @@ class TempVariantAdapter(
 
     inner class TempVariantViewHolder(private val binding: ItemTempVariantBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(variant: ProductVariant) {
-             val price = NumberFormat.getNumberInstance(Locale("id", "ID")).format(variant.price)
+             val price = NumberFormat.getNumberInstance(Locale.Builder().setLanguage("id").setRegion("ID").build()).format(variant.price)
              val variantText = when {
                  variant.color.isNotEmpty() && variant.size.isNotEmpty() -> "${variant.color} - ${variant.size}"
                  variant.color.isNotEmpty() -> variant.color

@@ -150,11 +150,11 @@ class KasFragment : Fragment() {
     
     private fun updateDateButtonText() {
         if (isMonthlyMode) {
-            val format = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("id", "ID"))
+            val format = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             btnFilterDate.text = format.format(java.util.Date(currentDate))
             btnClearDate.visibility = View.VISIBLE
         } else {
-            val format = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale("id", "ID"))
+            val format = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             btnFilterDate.text = format.format(java.util.Date(currentDate))
             
             // Show clear button if date is NOT today
@@ -211,7 +211,7 @@ class KasFragment : Fragment() {
     }
 
     private fun refreshUI() {
-        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         var totalIncome = 0.0
         var totalExpense = 0.0
         val combinedList = mutableListOf<CashFlowItem>()
@@ -591,7 +591,7 @@ class KasFragment : Fragment() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            val fmt = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            val fmt = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             val dateFmt = java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
             holder.itemView.setOnClickListener { onItemClick(item) }
             when (item) {
@@ -634,7 +634,7 @@ class KasFragment : Fragment() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            val fmt = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            val fmt = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             val dateFmt = java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
             val desc = if (item.data.notes.isNullOrEmpty()) item.data.description else "${item.data.description} (${item.data.notes})"
             holder.tvDesc.text = desc

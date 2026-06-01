@@ -30,6 +30,20 @@ class ReportFragment : Fragment() {
     private var currentFilterYear: Int = -1
     private var printWebView: android.webkit.WebView? = null // Reference to prevent GC during printing
     
+    private val requestStoragePermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            exportToPdf()
+        } else {
+            android.widget.Toast.makeText(
+                requireContext(),
+                "Permission diperlukan untuk menyimpan PDF",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    
     private val topProductAdapter = TopProductAdapter()
     private val incomeAdapter = ReportDetailAdapter(isIncomeMode = true)
     private val expenseAdapter = ReportDetailAdapter(isIncomeMode = false)
@@ -275,30 +289,8 @@ class ReportFragment : Fragment() {
             ) {
                 exportToPdf()
             } else {
-                requestPermissions(
-                    arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                    100
-                )
+                requestStoragePermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
-        }
-    }
-    
-    @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 100 && grantResults.isNotEmpty() && 
-            grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            exportToPdf()
-        } else {
-            android.widget.Toast.makeText(
-                requireContext(),
-                "Permission diperlukan untuk menyimpan PDF",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
         }
     }
     
@@ -325,8 +317,8 @@ class ReportFragment : Fragment() {
         }?.sortedByDescending { it.timestamp } ?: emptyList()
 
         val sdf = java.text.SimpleDateFormat("dd/MM, HH:mm", java.util.Locale.getDefault())
-        val dateGroupSdf = java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale("id", "ID"))
-        val monthGroupSdf = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("id", "ID"))
+        val dateGroupSdf = java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
+        val monthGroupSdf = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
 
         val dailyProfits = (incomeList + expenseList).groupBy { dateGroupSdf.format(java.util.Date(it.timestamp)) }
             .mapValues { (_, items) ->
@@ -819,7 +811,7 @@ class ReportFragment : Fragment() {
 
     private fun updatePeriodDisplay(timestamp: Long, mode: String = "Harian") {
         val pattern = if (mode == "Bulanan") "MMMM yyyy" else "dd MMM yyyy"
-        val format = SimpleDateFormat(pattern, Locale("id", "ID"))
+        val format = SimpleDateFormat(pattern, Locale.Builder().setLanguage("id").setRegion("ID").build())
         binding.tvCurrentDate.text = if (mode == "Semua Waktu") mode else "$mode (${format.format(Date(timestamp))})"
     }
 

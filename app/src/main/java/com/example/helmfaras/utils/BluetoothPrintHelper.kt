@@ -32,16 +32,18 @@ object BluetoothPrintHelper {
     }
 
     @SuppressLint("MissingPermission")
-    fun getPairedDevices(): List<BluetoothDevice> {
-        val adapter = BluetoothAdapter.getDefaultAdapter()
+    fun getPairedDevices(context: Context): List<BluetoothDevice> {
+        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        val adapter = bluetoothManager?.adapter
         return adapter?.bondedDevices?.toList() ?: emptyList()
     }
 
     @SuppressLint("MissingPermission")
-    fun connect(deviceAddress: String): Boolean {
+    fun connect(context: Context, deviceAddress: String): Boolean {
         disconnect()
-        val adapter = BluetoothAdapter.getDefaultAdapter()
-        val device = adapter.getRemoteDevice(deviceAddress)
+        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        val adapter = bluetoothManager?.adapter
+        val device = adapter?.getRemoteDevice(deviceAddress) ?: return false
         
         return try {
             bluetoothSocket = device.createRfcommSocketToServiceRecord(PRINTER_UUID)

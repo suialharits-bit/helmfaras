@@ -31,7 +31,7 @@ class TopProductAdapter : RecyclerView.Adapter<TopProductAdapter.ViewHolder>() {
         fun bind(item: TopProduct, rank: Int) {
             binding.root.setOnClickListener { onItemClick?.invoke(item) }
             binding.tvItemTitle.text = "$rank. ${item.productName}"
-            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             val formattedProfit = numberFormat.format(item.totalProfit).replace("Rp", "Untung: Rp ").replace(",00", "")
             binding.tvItemSubtitle.text = "Varian: ${item.variantName} • Terjual: ${item.totalQty}\n$formattedProfit"
         }

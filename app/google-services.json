@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "720873929979",
+    "project_id": "galeryhelmet-7cb19",
+    "storage_bucket": "galeryhelmet-7cb19.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:720873929979:android:be28cba5d28e8e125a845e",
+        "android_client_info": {
+          "package_name": "com.example.helmfaras"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCi-30SoarKMvbyHMFo_sTN5M0EqZKO0JM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

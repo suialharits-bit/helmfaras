@@ -76,7 +76,7 @@ object PrintHelper {
         val btnClose = dialogView.findViewById<android.view.View>(com.example.helmfaras.R.id.btn_close_settings)
         val btnTest = dialogView.findViewById<android.view.View>(com.example.helmfaras.R.id.btn_test_print)
 
-        val devices = BluetoothPrintHelper.getPairedDevices()
+        val devices = BluetoothPrintHelper.getPairedDevices(context)
         if (devices.isEmpty()) {
             tvEmpty.visibility = android.view.View.VISIBLE
             rvList.visibility = android.view.View.GONE
@@ -132,7 +132,7 @@ object PrintHelper {
             } else {
                 Toast.makeText(context, "Menghubungkan ke printer...", Toast.LENGTH_SHORT).show()
                 Thread {
-                    if (BluetoothPrintHelper.connect(address)) {
+                    if (BluetoothPrintHelper.connect(context, address)) {
                         try {
                             BluetoothPrintHelper.resetPrinter()
                             BluetoothPrintHelper.setAlignCenter()
@@ -174,9 +174,9 @@ object PrintHelper {
 
         // Run in background thread to avoid UI freeze
         Thread {
-            if (BluetoothPrintHelper.connect(address)) {
+            if (BluetoothPrintHelper.connect(context, address)) {
                 try {
-                    val nf = NumberFormat.getInstance(Locale("id", "ID"))
+                    val nf = NumberFormat.getInstance(Locale.Builder().setLanguage("id").setRegion("ID").build())
                     val sdfDate = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
                     val sdfTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                     val date = Date(header.dateTimestamp)
@@ -340,7 +340,7 @@ object PrintHelper {
     }
 
     private fun generateHtml(header: TransactionHeader, items: List<TransactionItem>): String {
-        val nf = NumberFormat.getInstance(Locale("id", "ID"))
+        val nf = NumberFormat.getInstance(Locale.Builder().setLanguage("id").setRegion("ID").build())
         val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val sdfTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
         val date = Date(header.dateTimestamp)

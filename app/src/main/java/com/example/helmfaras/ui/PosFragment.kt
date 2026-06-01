@@ -21,6 +21,17 @@ class PosFragment : Fragment() {
     private var selectedTransactionDate: Long = System.currentTimeMillis()
     private var isManualDate: Boolean = false
 
+    private val requestBluetoothPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val granted = permissions.entries.all { it.value }
+        if (granted) {
+            com.example.helmfaras.utils.PrintHelper.openPrinterSettings(requireContext())
+        } else {
+            android.widget.Toast.makeText(requireContext(), "Izin Bluetooth diperlukan untuk menyambung ke printer", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -157,7 +168,7 @@ class PosFragment : Fragment() {
             val btnCheckout = view.findViewById<View>(R.id.btn_checkout)
 
             viewModel.totalPrice.observe(viewLifecycleOwner) { total ->
-                val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+                val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
                 tvCartTotal.text = numberFormat.format(total).replace("Rp", "Rp ").replace(",00", "")
             }
             
@@ -260,18 +271,7 @@ class PosFragment : Fragment() {
                 android.Manifest.permission.ACCESS_FINE_LOCATION
             )
         }
-        requestPermissions(permissions, 101)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101) {
-            if (grantResults.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
-                com.example.helmfaras.utils.PrintHelper.openPrinterSettings(requireContext())
-            } else {
-                android.widget.Toast.makeText(requireContext(), "Izin Bluetooth diperlukan untuk menyambung ke printer", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
+        requestBluetoothPermissionLauncher.launch(permissions)
     }
 
 
@@ -411,7 +411,7 @@ class PosFragment : Fragment() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         val totalBill = viewModel.totalPrice.value ?: 0.0
-        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val formatRp = { amount: Double -> numberFormat.format(amount).replace("Rp", "Rp ").replace(",00", "") }
 
         tvTotalInfo.text = "Total Tagihan: ${formatRp(totalBill)}"
@@ -552,7 +552,7 @@ class PosFragment : Fragment() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         val totalBill = viewModel.totalPrice.value ?: 0.0
-        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         tvTotal.text = "Total Tagihan: ${numberFormat.format(totalBill).replace("Rp", "Rp ").replace(",00", "")}"
         tvRemaining.text = "Sisa: ${numberFormat.format(totalBill).replace("Rp", "Rp ").replace(",00", "")}"
 
@@ -698,7 +698,7 @@ class PosFragment : Fragment() {
                 }
                 
                 val displayPrice = selectedVariant?.price ?: (variants.minOfOrNull { it.price } ?: 0.0)
-                val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+                val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
                 tvPrice.text = numberFormat.format(displayPrice).replace("Rp", "Rp ").replace(",00", "")
             }
 
@@ -1228,7 +1228,7 @@ class PosFragment : Fragment() {
             holder.tvProductName.text = "${item.master.brand} ${item.master.modelName}"
             
             // Format Price: Rp 150.000
-            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             holder.tvPrice.text = numberFormat.format(item.displayPrice).replace("Rp", "Rp ").replace(",00", "")
             
             holder.root.setOnClickListener {
@@ -1290,7 +1290,7 @@ class PosFragment : Fragment() {
             holder.tvStock.visibility = View.GONE
             holder.itemView.alpha = 1.0f
             
-            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
             holder.tvPrice.text = numberFormat.format(item.variant.price).replace("Rp", "Rp ").replace(",00", "")
             
             val clickAction = {

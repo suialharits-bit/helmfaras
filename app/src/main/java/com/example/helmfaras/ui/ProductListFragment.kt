@@ -28,6 +28,20 @@ class ProductListFragment : Fragment() {
     private lateinit var viewModel: MainViewModel
     private var printWebView: WebView? = null // Reference to prevent GC during printing
     
+    private val requestStoragePermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            exportToPdf()
+        } else {
+            android.widget.Toast.makeText(
+                requireContext(),
+                "Permission diperlukan untuk menyimpan PDF",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    
     // Callback to open Add Product page
     // Since we are replacing the main NavHostFragment content, we might need a way to navigate.
     // Assuming MainActivity handles fragment transactions or we just replace here.
@@ -274,30 +288,8 @@ class ProductListFragment : Fragment() {
             ) {
                 exportToPdf()
             } else {
-                requestPermissions(
-                    arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                    100
-                )
+                requestStoragePermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
-        }
-    }
-    
-    @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 100 && grantResults.isNotEmpty() && 
-            grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            exportToPdf()
-        } else {
-            android.widget.Toast.makeText(
-                requireContext(),
-                "Permission diperlukan untuk menyimpan PDF",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
         }
     }
     
@@ -307,7 +299,7 @@ class ProductListFragment : Fragment() {
                 val masters = viewModel.getAllMasters()
                 val variants = viewModel.getAllVariants()
                 
-                val sdf = SimpleDateFormat("dd MMMM yyyy HH:mm", Locale("id", "ID"))
+                val sdf = SimpleDateFormat("dd MMMM yyyy HH:mm", Locale.Builder().setLanguage("id").setRegion("ID").build())
                 val formattedDate = sdf.format(Date())
                 
                 val totalMasters = masters.size
@@ -529,7 +521,7 @@ class ProductListAdapter(private val onEdit: (com.example.helmfaras.data.local.e
         holder.tvTitle.text = item.master.modelName
         
         // Format price
-        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+        val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.Builder().setLanguage("id").setRegion("ID").build())
         val priceStr = numberFormat.format(item.displayPrice).replace("Rp", "Rp ").replace(",00", "")
         val costStr = numberFormat.format(item.displayCostPrice).replace("Rp", "Rp ").replace(",00", "")
         
