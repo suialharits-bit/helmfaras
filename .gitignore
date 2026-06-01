@@ -13,3 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Log and diff files
+build_log_utf8.txt
+full_diff.txt
+full_diff_utf8.txt
+log_utf8.txt

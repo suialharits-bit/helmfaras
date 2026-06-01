@@ -34,6 +34,10 @@ class EditableCartAdapter(
         val customLabel = if (item.customPrice != null) " (Custom)" else ""
         
         val variantText = when {
+            item.variant.id < 0 -> {
+                val costStr = String.format("%,.0f", item.variant.costPrice).replace(",", ".")
+                "Modal: Rp $costStr"
+            }
             item.variant.color.isNotEmpty() && item.variant.size.isNotEmpty() -> "${item.variant.color}-${item.variant.size}"
             item.variant.color.isNotEmpty() -> item.variant.color
             item.variant.size.isNotEmpty() -> item.variant.size
@@ -41,15 +45,15 @@ class EditableCartAdapter(
         }
         
         // Compact format: Name / Color - Size / Price
-        holder.tvName.text = "${item.productName} / $variantText / $priceText$customLabel"
+        holder.tvName.text = "${item.productName} / $variantText / Rp $priceText$customLabel"
         
         holder.tvQty.text = item.qty.toString()
         
         holder.btnPlus.setOnClickListener { onUpdateQty(item, 1) }
         holder.btnMinus.setOnClickListener { onUpdateQty(item, -1) }
         
-        // Since original tvPrice is hidden, make tvName clickable for price editing
-        holder.tvName.setOnClickListener { onUpdatePrice(item) }
+        // Shortcut to edit price directly
+        holder.btnEditPrice.setOnClickListener { onUpdatePrice(item) }
     }
 
     override fun getItemCount() = items.size
@@ -61,5 +65,6 @@ class EditableCartAdapter(
         val tvQty: TextView = view.findViewById(R.id.tv_cart_qty)
         val btnPlus: ImageButton = view.findViewById(R.id.btn_cart_plus)
         val btnMinus: ImageButton = view.findViewById(R.id.btn_cart_minus)
+        val btnEditPrice: ImageButton = view.findViewById(R.id.btn_cart_edit_price)
     }
 }

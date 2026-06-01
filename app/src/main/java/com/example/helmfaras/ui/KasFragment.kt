@@ -1,5 +1,6 @@
 package com.example.helmfaras.ui
 
+import com.example.helmfaras.utils.CurrencyUtils
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -82,6 +83,7 @@ class KasFragment : Fragment() {
             refreshUI()
         }
         
+
         // Optimization: Observe Sums
         viewModel.totalCashIncome.observe(viewLifecycleOwner) { refreshUI() }
         viewModel.totalCashExpense.observe(viewLifecycleOwner) { refreshUI() }
@@ -94,7 +96,7 @@ class KasFragment : Fragment() {
                     R.id.btn_toggle_cash -> selectedFilter = "Cash"
                     R.id.btn_toggle_qris -> selectedFilter = "QRIS"
                 }
-                refreshUI()
+                refreshData()
             }
         }
         
@@ -117,10 +119,8 @@ class KasFragment : Fragment() {
                             cal.set(y, m, d)
                             currentDate = cal.timeInMillis
                             isMonthlyMode = false
-                            updateDateButtonText()
                             
-                            viewModel.loadExpenses(currentDate) // Refresh data
-                            refreshUI()
+                            refreshData()
                         }, year, month, day).show()
                     } else {
                         // Bulanan
@@ -136,21 +136,16 @@ class KasFragment : Fragment() {
             currentMonth = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
             currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             isMonthlyMode = false
-            updateDateButtonText()
-            // Reload: transaksi 3 hari, pengeluaran bulan berjalan
-            viewModel.loadHistory()
-            viewModel.loadExpenses(month = currentMonth, year = currentYear)
-            refreshUI()
+            
+            refreshData()
         }
 
         view.findViewById<com.google.android.material.floatingactionbutton.FloatingActionButton>(R.id.fab_add_cash).setOnClickListener {
              showAddChoiceDialog()
         }
 
-        // Transaksi penjualan: 3 hari terakhir
-        viewModel.loadHistory()
-        // Pengeluaran/pemasukan manual: bulan berjalan
-        viewModel.loadExpenses(month = currentMonth, year = currentYear)
+        // Initial data loading using refreshData()
+        refreshData()
     }
     
     private fun updateDateButtonText() {
@@ -191,22 +186,53 @@ class KasFragment : Fragment() {
                calendar1.get(java.util.Calendar.MONTH) == calendar2.get(java.util.Calendar.MONTH)
     }
 
+    private fun refreshData() {
+        updateDateButtonText()
+        if (selectedFilter == "Cash") {
+            if (isMonthlyMode) {
+                viewModel.loadExpenses(month = currentMonth, year = currentYear)
+            } else {
+                if (isSameDay(currentDate, System.currentTimeMillis())) {
+                    viewModel.loadHistory()
+                    viewModel.loadExpenses()
+                } else {
+                    viewModel.loadExpenses(currentDate)
+                }
+            }
+        } else {
+            if (isMonthlyMode) {
+                viewModel.loadHistory(month = currentMonth, year = currentYear)
+                viewModel.loadExpenses(month = currentMonth, year = currentYear)
+            } else {
+                viewModel.loadHistory(date = currentDate)
+                viewModel.loadExpenses(date = currentDate)
+            }
+        }
+    }
+
     private fun refreshUI() {
         val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
         var totalIncome = 0.0
         var totalExpense = 0.0
         val combinedList = mutableListOf<CashFlowItem>()
+        
+        // Cutoff untuk 5 hari terakhir (sama dengan loadHistory())
+        val fiveDayCutoff = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, -4)
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val isFilterActive = isMonthlyMode || btnClearDate.visibility == View.VISIBLE
 
         if (selectedFilter == "Cash") {
             // Cash Logic - Ranged for Cards, All-Time for Saldo
             
-            // 1. Pure Cash (In loaded range)
+            // 1. Everything with Cash component (Normal Cash, Mix, DP-Cash)
             val cashTransactions = currentTransactions.filter { 
-                it.header.paymentMethod.equals("Cash", ignoreCase = true)
-            }
-            // 2. Mix (Cash Component - In loaded range)
-            val mixTransactions = currentTransactions.filter {
-                it.header.paymentMethod.equals("Mix", ignoreCase = true) && it.header.cashAmount > 0
+                it.header.cashAmount > 0
             }
             
             // Expenses & Manual Income (Cash - In loaded range)
@@ -214,21 +240,11 @@ class KasFragment : Fragment() {
                 it.paymentMethod.equals("Cash", ignoreCase = true)
             }
             
-            // Cutoff untuk 3 hari terakhir (sama dengan loadHistory())
-            val threeDayCutoff = java.util.Calendar.getInstance().apply {
-                add(java.util.Calendar.DAY_OF_YEAR, -2)
-                set(java.util.Calendar.HOUR_OF_DAY, 0)
-                set(java.util.Calendar.MINUTE, 0)
-                set(java.util.Calendar.SECOND, 0)
-                set(java.util.Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            
-            // Split: pengeluaran tampil bulan berjalan, pemasukan manual hanya 3 hari
+            // Split: pengeluaran tampil 30 hari terakhir, pemasukan manual hanya 5 hari
             val realExpensesLocal = filteredAllExpenses.filter { !it.isIncome }
-            val manualIncomeLocal = filteredAllExpenses.filter { it.isIncome && it.dateTimestamp >= threeDayCutoff }
+            val manualIncomeLocal = filteredAllExpenses.filter { it.isIncome && it.dateTimestamp >= fiveDayCutoff }
             
-            cashTransactions.forEach { combinedList.add(CashFlowItem.Income(it.header, it.header.totalAmount, it.productSummary)) }
-            mixTransactions.forEach { combinedList.add(CashFlowItem.Income(it.header, it.header.cashAmount, it.productSummary)) }
+            cashTransactions.forEach { combinedList.add(CashFlowItem.Income(it.header, it.header.cashAmount, it.productSummary)) }
             realExpensesLocal.forEach { combinedList.add(CashFlowItem.Outcome(it)) }
             manualIncomeLocal.forEach { combinedList.add(CashFlowItem.ManualIncome(it)) }
             
@@ -240,31 +256,24 @@ class KasFragment : Fragment() {
             totalIncome = rangeIncome
             totalExpense = rangeExpense
             
-            tvLabelIncome?.text = "Total Pemasukan (Cash + Mix)" 
-            btnFilterDate.visibility = View.GONE
-            btnClearDate.visibility = View.GONE
+            tvLabelIncome?.text = "Riwayat Pemasukan (Cash)" 
+            btnFilterDate.visibility = View.VISIBLE
+            updateDateButtonText() // Restore visibility based on date
         } else {
             // QRIS Logic - STILL DAILY/MONTHLY
             btnFilterDate.visibility = View.VISIBLE
             updateDateButtonText() // Restore visibility based on date
 
-            // 1. Pure QRIS
+            // 1. Everything with QRIS component (Normal QRIS, Mix, DP-QRIS)
             val qrisTransactions = currentTransactions.filter { 
-                it.header.paymentMethod.equals("QRIS", ignoreCase = true) && 
-                if (isMonthlyMode) isSameMonth(it.header.dateTimestamp, currentDate) else isSameDay(it.header.dateTimestamp, currentDate)
-            }
-            // 2. Mix (QRIS Component)
-            val mixTransactions = currentTransactions.filter {
-                it.header.paymentMethod.equals("Mix", ignoreCase = true) && it.header.qrisAmount > 0 &&
-                if (isMonthlyMode) isSameMonth(it.header.dateTimestamp, currentDate) else isSameDay(it.header.dateTimestamp, currentDate)
+                it.header.qrisAmount > 0
             }
             
-            totalIncome = qrisTransactions.sumOf { it.header.totalAmount } + mixTransactions.sumOf { it.header.qrisAmount }
+            totalIncome = qrisTransactions.sumOf { it.header.qrisAmount }
             
             // Expenses & Manual Income (QRIS)
             val filteredAllExpenses = currentExpenses.filter { 
-                    it.paymentMethod.equals("QRIS", ignoreCase = true) &&
-                    if (isMonthlyMode) isSameMonth(it.dateTimestamp, currentDate) else isSameDay(it.dateTimestamp, currentDate)
+                    it.paymentMethod.equals("QRIS", ignoreCase = true)
             }
             // Split
             val realExpenses = filteredAllExpenses.filter { !it.isIncome }
@@ -274,13 +283,11 @@ class KasFragment : Fragment() {
             val totalManualIncome = manualIncome.sumOf { it.amount }
             totalIncome += totalManualIncome
             
-            qrisTransactions.forEach { combinedList.add(CashFlowItem.Income(it.header, it.header.totalAmount, it.productSummary)) }
-            mixTransactions.forEach { combinedList.add(CashFlowItem.Income(it.header, it.header.qrisAmount, it.productSummary)) }
+            qrisTransactions.forEach { combinedList.add(CashFlowItem.Income(it.header, it.header.qrisAmount, it.productSummary)) }
             realExpenses.forEach { combinedList.add(CashFlowItem.Outcome(it)) }
             manualIncome.forEach { combinedList.add(CashFlowItem.ManualIncome(it)) }
             
             tvLabelIncome?.text = "Pemasukan (QRIS + Mix)" 
-            tvTitleSaldo?.text = if (isMonthlyMode) "Saldo QRIS Bulan Ini" else "Saldo QRIS Hari Ini"
         }
         
         // Sort
@@ -310,7 +317,12 @@ class KasFragment : Fragment() {
         rvIncome.adapter = KasIncomeAdapter(incomeList) { item -> showEditItemDialog(item) }
         rvExpense.adapter = KasExpenseAdapter(expenseList) { item -> showEditItemDialog(item) }
         
-        tvTitleSaldo?.text = if (isMonthlyMode) "Saldo Kas Bulan Ini" else "Total Saldo Kas"
+        // Set dynamic title saldo based on selected filter
+        if (selectedFilter == "Cash") {
+            tvTitleSaldo?.text = if (isMonthlyMode) "Saldo Kas Bulan Ini" else "Total Saldo Kas"
+        } else {
+            tvTitleSaldo?.text = if (isMonthlyMode) "Saldo QRIS Bulan Ini" else "Total Saldo QRIS"
+        }
     }
     
     private fun showMonthYearPicker() {
@@ -346,20 +358,16 @@ class KasFragment : Fragment() {
         dialog.setView(layout)
         dialog.setTitle("Pilih Bulan")
         dialog.setPositiveButton("Pilih") { _, _ ->
+            currentMonth = pickerMonth.value
+            currentYear = pickerYear.value
             val cal = java.util.Calendar.getInstance()
-            cal.set(java.util.Calendar.YEAR, pickerYear.value)
-            cal.set(java.util.Calendar.MONTH, pickerMonth.value)
+            cal.set(java.util.Calendar.YEAR, currentYear)
+            cal.set(java.util.Calendar.MONTH, currentMonth)
             cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
             currentDate = cal.timeInMillis
             isMonthlyMode = true
-            updateDateButtonText()
             
-            // Critical: If loadExpenses only loads one day, monthly view will be empty of expenses. 
-            // I need to ensure loadExpenses loads data correctly. 
-            // For now, I'll assume I might need to fix ViewModel. 
-            viewModel.loadExpenses(currentDate) 
-            
-            refreshUI()
+            refreshData()
         }
         dialog.setNegativeButton("Batal", null)
         dialog.show()
@@ -472,13 +480,15 @@ class KasFragment : Fragment() {
         
         // Setup Category Dropdown
         val defaultCat = expense?.description ?: (if (isIncome) "Uang Masuk" else "Uang Keluar")
-        val categories = mutableListOf("Uang Masuk", "Uang Keluar", "Konsumsi", "Perlengkapan", "Peralatan", "Utilitas", "Sewa", "Gaji dan Upah")
+        val categories = mutableListOf("Uang Masuk", "Uang Keluar", "Konsumsi", "Ongkos Pengiriman", "Operasional", "Peralatan", "Sewa", "Gaji dan Upah")
         val adapter = android.widget.ArrayAdapter(requireContext(), R.layout.item_autocomplete, categories)
         (dialogBinding.etExpenseNote as? android.widget.AutoCompleteTextView)?.setAdapter(adapter)
         (dialogBinding.etExpenseNote as? android.widget.AutoCompleteTextView)?.setText(defaultCat, false)
         
-        expense?.amount?.let { dialogBinding.etExpenseAmount.setText(it.toInt().toString()) }
+        expense?.amount?.let { dialogBinding.etExpenseAmount.setText(CurrencyUtils.formatIndonesian(it)) }
         expense?.notes?.let { dialogBinding.etExpenseDetails.setText(it) }
+        
+        CurrencyUtils.setupCurrencyFormat(dialogBinding.etExpenseAmount)
         
         if (expense?.paymentMethod == "QRIS") {
             dialogBinding.togglePaymentExpense.check(R.id.btn_expense_qris)
@@ -498,7 +508,7 @@ class KasFragment : Fragment() {
                     .setMessage("Hapus data ini?")
                     .setPositiveButton("Hapus") { _, _ ->
                         viewModel.deleteExpense(expense!!.id)
-                        viewModel.loadExpenses(month = currentMonth, year = currentYear)
+                        refreshData()
                         dialog.dismiss()
                     }
                     .setNegativeButton("Batal", null)
@@ -507,7 +517,7 @@ class KasFragment : Fragment() {
         }
         
         dialogBinding.btnSave.setOnClickListener {
-            val amountStr = dialogBinding.etExpenseAmount.text.toString()
+            val amountStr = CurrencyUtils.cleanNumberString(dialogBinding.etExpenseAmount.text.toString())
             val note = dialogBinding.etExpenseNote.text.toString()
             val details = dialogBinding.etExpenseDetails.text.toString().trim().takeIf { it.isNotEmpty() }
             
@@ -529,7 +539,7 @@ class KasFragment : Fragment() {
             android.widget.Toast.makeText(requireContext(), msg, android.widget.Toast.LENGTH_SHORT).show()
               
             // Refresh Data
-            viewModel.loadExpenses(month = currentMonth, year = currentYear) // Refresh current month view
+            refreshData()
               
             dialog.dismiss()
         }
@@ -586,7 +596,9 @@ class KasFragment : Fragment() {
             holder.itemView.setOnClickListener { onItemClick(item) }
             when (item) {
                 is CashFlowItem.Income -> {
-                    holder.tvDesc.text = item.productSummary.ifBlank { "Penjualan" }
+                    val summary = item.productSummary.ifBlank { "Penjualan" }
+                    val desc = if (item.data.notes.isNullOrEmpty()) summary else "$summary (${item.data.notes})"
+                    holder.tvDesc.text = desc
                     holder.tvAmount.text = fmt.format(item.displayAmount).replace("Rp", "Rp ").replace(",00", "")
                     holder.tvDate.text = dateFmt.format(java.util.Date(item.timestamp))
                 }

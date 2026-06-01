@@ -66,15 +66,56 @@
                             android:layout_marginTop="2dp"/>
                     </LinearLayout>
                     
-                    <ImageButton
-                        android:id="@+id/btn_print_report"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:src="@android:drawable/ic_menu_save"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        app:tint="@color/white"
-                        android:contentDescription="Cetak Laporan"
-                        android:layout_marginStart="8dp"/>
+                    <!-- Excel Export -->
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:gravity="center"
+                        android:layout_marginStart="12dp">
+                        <ImageButton
+                            android:id="@+id/btn_export_excel"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:src="@android:drawable/ic_menu_save"
+                            android:background="@drawable/bg_button_circle_green"
+                            android:padding="8dp"
+                            app:tint="@color/white"
+                            android:contentDescription="Ekspor Excel"/>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Excel"
+                            android:textColor="@color/white"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:layout_marginTop="2dp"/>
+                    </LinearLayout>
+
+                    <!-- PDF Export -->
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:gravity="center"
+                        android:layout_marginStart="16dp">
+                        <ImageButton
+                            android:id="@+id/btn_print_report"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:src="@android:drawable/ic_menu_agenda"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            app:tint="@color/white"
+                            android:contentDescription="Cetak PDF"/>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="PDF"
+                            android:textColor="@color/white"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:layout_marginTop="2dp"/>
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -125,7 +166,7 @@
                     android:textColor="@color/gray_primary"/>
             </LinearLayout>
 
-            <!-- Summary Section: Net Profit Full Width -->
+            <!-- Summary Section: Operational Metrics -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_summary"
                 android:layout_width="match_parent"
@@ -137,23 +178,63 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-                    <TextView
-                        android:layout_width="wrap_content"
+                    android:orientation="horizontal"
+                    android:padding="16dp"
+                    android:baselineAligned="false">
+                    
+                    <!-- Total Transaksi -->
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
                         android:layout_height="wrap_content"
-                        android:text="Laba Bersih"
-                        android:textSize="14sp"
-                        android:textColor="@color/gray_bg_light"/>
-                    <TextView
-                        android:id="@+id/tv_net_profit"
-                        android:layout_width="wrap_content"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Total Transaksi"
+                            android:textSize="12sp"
+                            android:textColor="@color/gray_bg_light"/>
+                        <TextView
+                            android:id="@+id/tv_transaction_count"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0"
+                            android:textSize="20sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/white"
+                            android:layout_marginTop="4dp"/>
+                    </LinearLayout>
+
+                    <!-- Divider Line -->
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="40dp"
+                        android:background="#40FFFFFF"
+                        android:layout_gravity="center_vertical"
+                        android:layout_marginHorizontal="16dp"/>
+
+                    <!-- Produk Terjual -->
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
                         android:layout_height="wrap_content"
-                        android:text="Rp 0"
-                        android:textSize="24sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/white"
-                        android:layout_marginTop="4dp"/>
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Barang Terjual"
+                            android:textSize="12sp"
+                            android:textColor="@color/gray_bg_light"/>
+                        <TextView
+                            android:id="@+id/tv_total_items_sold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0"
+                            android:textSize="20sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/white"
+                            android:layout_marginTop="4dp"/>
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -241,7 +322,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Produk Terlaris"
+                android:text="10 Produk Terlaris"
                 android:textSize="18sp"
                 android:textStyle="bold"
                 android:textColor="@color/black"
@@ -254,6 +335,21 @@
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false"
                 android:layout_marginBottom="24dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_maintenance"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="32dp"
+                android:text="Bersihkan Riwayat Data Lama"
+                android:textAllCaps="false"
+                android:textColor="#9E9E9E"
+                android:textSize="12sp"
+                app:icon="@android:drawable/ic_menu_delete"
+                app:iconGravity="textStart"
+                app:iconSize="16dp"
+                app:iconTint="#9E9E9E" />
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

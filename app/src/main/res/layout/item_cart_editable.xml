@@ -20,13 +20,25 @@
             
             <TextView
                 android:id="@+id/tv_cart_item_name"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="Nama/Variant/Harga"
                 android:textColor="@color/black"
                 android:textSize="13sp"
                 android:ellipsize="end"
                 android:maxLines="1"/>
+
+            <ImageButton
+                android:id="@+id/btn_cart_edit_price"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="8dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_menu_edit"
+                android:padding="6dp"
+                android:scaleType="centerInside"
+                app:tint="@color/gray_primary"/>
 
             <!-- Kept for compatibility but hidden -->
             <TextView

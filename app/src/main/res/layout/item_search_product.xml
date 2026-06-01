@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginVertical="4dp"
+    android:layout_marginHorizontal="2dp"
+    app:cardCornerRadius="8dp"
+    app:cardElevation="1dp"
+    app:cardBackgroundColor="@color/white"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="12dp"
+        android:gravity="center_vertical">
+
+        <!-- Product Text Info -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginEnd="12dp">
+
+            <TextView
+                android:id="@+id/tv_search_product_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Merk Model"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="#212121"/>
+
+            <TextView
+                android:id="@+id/tv_search_product_variant"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Warna - Ukuran"
+                android:textSize="13sp"
+                android:textColor="#757575"
+                android:layout_marginTop="2dp"/>
+
+            <TextView
+                android:id="@+id/tv_search_product_stock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Stok: 12"
+                android:textSize="12sp"
+                android:textColor="#FF8F00"
+                android:visibility="gone"
+                android:layout_marginTop="2dp"/>
+        </LinearLayout>
+
+        <!-- Price and Add Action -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="end">
+
+            <TextView
+                android:id="@+id/tv_search_product_price"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Rp 0"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/gray_primary"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_add_search_product"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:text="Tambah"
+                android:textSize="12sp"
+                android:paddingVertical="0dp"
+                android:paddingHorizontal="12dp"
+                app:cornerRadius="6dp"
+                android:textAllCaps="false"
+                android:backgroundTint="@color/gray_primary"
+                android:textColor="@color/white"
+                android:layout_marginTop="6dp"
+                style="@style/Widget.MaterialComponents.Button.UnelevatedButton"/>
+        </LinearLayout>
+
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

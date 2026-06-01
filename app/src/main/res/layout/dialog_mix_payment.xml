@@ -40,7 +40,7 @@
             style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
             app:hintTextColor="@color/black"
             android:textColorHint="@color/black"
-            android:layout_marginBottom="12dp">
+            android:layout_marginBottom="8dp">
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/et_mix_cash"
                 android:layout_width="match_parent"
@@ -48,6 +48,70 @@
                 android:inputType="numberDecimal"
                 android:textColor="@color/black"/>
         </com.google.android.material.textfield.TextInputLayout>
+
+        <!-- Shortcut Buttons -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="16dp"
+            android:gravity="center">
+
+            <Button
+                android:id="@+id/btn_mix_minus_10k"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="-10rb"
+                android:textSize="11sp"
+                android:padding="0dp"
+                android:textColor="@color/red_error"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                app:strokeColor="@color/red_error"
+                android:layout_marginEnd="4dp"
+                android:textAllCaps="false"/>
+
+            <Button
+                android:id="@+id/btn_mix_minus_5k"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="-5rb"
+                android:textSize="11sp"
+                android:padding="0dp"
+                android:textColor="@color/red_error"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                app:strokeColor="@color/red_error"
+                android:layout_marginEnd="4dp"
+                android:textAllCaps="false"/>
+
+            <Button
+                android:id="@+id/btn_mix_plus_5k"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="+5rb"
+                android:textSize="11sp"
+                android:padding="0dp"
+                android:textColor="@color/green_primary"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                app:strokeColor="@color/green_primary"
+                android:layout_marginEnd="4dp"
+                android:textAllCaps="false"/>
+
+            <Button
+                android:id="@+id/btn_mix_plus_10k_alt"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="+10rb"
+                android:textSize="11sp"
+                android:padding="0dp"
+                android:textColor="@color/green_primary"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                app:strokeColor="@color/green_primary"
+                android:textAllCaps="false"/>
+        </LinearLayout>
 
         <!-- QRIS Input -->
         <com.google.android.material.textfield.TextInputLayout
@@ -63,6 +127,23 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="numberDecimal"
+                android:textColor="@color/black"/>
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <!-- Notes Input -->
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Catatan Transaksi (Opsional)"
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            app:hintTextColor="@color/black"
+            android:textColorHint="@color/black"
+            android:layout_marginBottom="16dp">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_mix_notes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textMultiLine"
                 android:textColor="@color/black"/>
         </com.google.android.material.textfield.TextInputLayout>
         

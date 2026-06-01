@@ -12,7 +12,9 @@ data class ReportItem(
     val amount: Double,
     val timestamp: Long,
     val isIncome: Boolean,
-    val subDetail: String? = null
+    val subDetail: String? = null,
+    val notes: String? = null,
+    val profit: Double = 0.0
 )
 
 class ReportDetailAdapter(private val isIncomeMode: Boolean) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -125,11 +127,12 @@ class ReportDetailAdapter(private val isIncomeMode: Boolean) : RecyclerView.Adap
             
             binding.tvDescription.visibility = android.view.View.GONE // Deduplicate
             
+            val noteStr = if (!item.notes.isNullOrEmpty()) "\nCatatan: ${item.notes}" else ""
             if (!item.subDetail.isNullOrEmpty()) {
-                binding.tvSubDetail.text = item.subDetail
+                binding.tvSubDetail.text = item.subDetail + noteStr
                 binding.tvSubDetail.visibility = android.view.View.VISIBLE
             } else {
-                binding.tvSubDetail.text = "Item Transaksi" // Placeholder
+                binding.tvSubDetail.text = if (noteStr.isNotEmpty()) "Item Transaksi$noteStr" else "Item Transaksi"
                 binding.tvSubDetail.visibility = android.view.View.VISIBLE
             }
             

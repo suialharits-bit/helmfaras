@@ -34,6 +34,11 @@ interface ExpenseDao {
     @Query("SELECT SUM(amount) FROM expenses WHERE isIncome = 1 AND paymentMethod = 'Cash'")
     suspend fun getTotalManualIncomeCashAllTime(): Double?
 
+    @Query("DELETE FROM expenses WHERE dateTimestamp < :timestamp")
+    suspend fun deleteExpensesBefore(timestamp: Long)
+
+    @Query("DELETE FROM expenses WHERE dateTimestamp BETWEEN :start AND :end")
+    suspend fun deleteExpensesInRange(start: Long, end: Long)
 }
 
 @Dao
@@ -135,17 +140,50 @@ interface TransactionDao {
     @Query("DELETE FROM transaction_item WHERE transactionId = :headerId")
     suspend fun deleteItemsByTransactionId(headerId: Int)
 
-    @Query("SELECT productNameSnapshot as productName, variantSnapshot as variantName, SUM(quantity) as totalQty, SUM(priceSnapshot * quantity) as totalRevenue FROM transaction_item GROUP BY variantId ORDER BY totalQty DESC LIMIT 5")
+    @Query("""
+        SELECT i.variantId, i.productNameSnapshot as productName, i.variantSnapshot as variantName, 
+               SUM(i.quantity) as totalQty, SUM(i.priceSnapshot * i.quantity) as totalRevenue,
+               SUM((i.priceSnapshot - CASE WHEN i.costPriceSnapshot > 0 THEN i.costPriceSnapshot ELSE COALESCE(v.costPrice, 0) END) * i.quantity) as totalProfit
+        FROM transaction_item i
+        LEFT JOIN product_variant v ON i.variantId = v.id
+        GROUP BY i.variantId 
+        ORDER BY totalQty DESC
+    """)
     suspend fun getTopSellingItems(): List<com.example.helmfaras.data.local.entity.TopProduct>
 
     @Query("""
-        SELECT i.productNameSnapshot as productName, i.variantSnapshot as variantName, 
-               SUM(i.quantity) as totalQty, SUM(i.priceSnapshot * i.quantity) as totalRevenue 
+        SELECT i.variantId, i.productNameSnapshot as productName, i.variantSnapshot as variantName, 
+               SUM(i.quantity) as totalQty, SUM(i.priceSnapshot * i.quantity) as totalRevenue,
+               SUM((i.priceSnapshot - CASE WHEN i.costPriceSnapshot > 0 THEN i.costPriceSnapshot ELSE COALESCE(v.costPrice, 0) END) * i.quantity) as totalProfit
         FROM transaction_item i 
         JOIN transaction_header h ON i.transactionId = h.id 
+        LEFT JOIN product_variant v ON i.variantId = v.id
         WHERE h.dateTimestamp BETWEEN :start AND :end 
         GROUP BY i.variantId 
-        ORDER BY totalQty DESC LIMIT 5
+        ORDER BY totalQty DESC
     """)
     suspend fun getTopSellingItemsInRange(start: Long, end: Long): List<com.example.helmfaras.data.local.entity.TopProduct>
+
+    @Query("DELETE FROM transaction_header WHERE dateTimestamp < :timestamp")
+    suspend fun deleteHeadersBefore(timestamp: Long)
+
+    @Query("DELETE FROM transaction_item WHERE transactionId IN (SELECT id FROM transaction_header WHERE dateTimestamp < :timestamp)")
+    suspend fun deleteItemsBefore(timestamp: Long)
+
+    @Query("DELETE FROM transaction_header WHERE dateTimestamp BETWEEN :start AND :end")
+    suspend fun deleteHeadersInRange(start: Long, end: Long)
+
+    @Query("DELETE FROM transaction_item WHERE transactionId IN (SELECT id FROM transaction_header WHERE dateTimestamp BETWEEN :start AND :end)")
+    suspend fun deleteItemsInRange(start: Long, end: Long)
+
+    @Query("""
+        SELECT h.* FROM transaction_header h
+        JOIN transaction_item i ON h.id = i.transactionId
+        WHERE i.variantId = :vId AND h.dateTimestamp BETWEEN :start AND :end
+        ORDER BY h.dateTimestamp DESC
+    """)
+    suspend fun getTransactionsByVariantInRange(vId: Int, start: Long, end: Long): List<com.example.helmfaras.data.local.entity.TransactionHeader>
+
+    @Query("SELECT * FROM transaction_item WHERE transactionId IN (:transactionIds)")
+    suspend fun getItemsForTransactions(transactionIds: List<Int>): List<TransactionItem>
 }

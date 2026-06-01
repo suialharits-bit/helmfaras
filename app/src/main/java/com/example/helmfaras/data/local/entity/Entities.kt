@@ -10,7 +10,10 @@ data class ProductMaster(
     val modelName: String
 )
 
-@Entity(tableName = "product_variant")
+@Entity(
+    tableName = "product_variant",
+    indices = [androidx.room.Index(value = ["masterId"])]
+)
 data class ProductVariant(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val masterId: Int, // Foreign key to ProductMaster
@@ -21,7 +24,10 @@ data class ProductVariant(
     val stock: Int
 )
 
-@Entity(tableName = "transaction_header")
+@Entity(
+    tableName = "transaction_header",
+    indices = [androidx.room.Index(value = ["dateTimestamp"])]
+)
 data class TransactionHeader(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val dateTimestamp: Long,
@@ -30,10 +36,17 @@ data class TransactionHeader(
     val cashAmount: Double = 0.0,
     val qrisAmount: Double = 0.0,
     @androidx.room.ColumnInfo(defaultValue = "0") val dpAmount: Double = 0.0,   // DP yang sudah dibayar
-    @androidx.room.ColumnInfo(defaultValue = "1") val isPaidOff: Boolean = true  // false = belum lunas
+    @androidx.room.ColumnInfo(defaultValue = "1") val isPaidOff: Boolean = true,  // false = belum lunas
+    val notes: String? = null,
+    val cashierName: String = "Admin",
+    @androidx.room.ColumnInfo(defaultValue = "0") val isExchange: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val originalTransactionId: Int = 0
 )
 
-@Entity(tableName = "transaction_item")
+@Entity(
+    tableName = "transaction_item",
+    indices = [androidx.room.Index(value = ["transactionId"])]
+)
 data class TransactionItem(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val transactionId: Int, // Foreign key to TransactionHeader
@@ -41,10 +54,14 @@ data class TransactionItem(
     val productNameSnapshot: String, // "KYT NFR"
     val variantSnapshot: String, // "Red - L"
     val priceSnapshot: Double,
+    val costPriceSnapshot: Double = 0.0,
     val quantity: Int
 )
 
-@Entity(tableName = "expenses")
+@Entity(
+    tableName = "expenses",
+    indices = [androidx.room.Index(value = ["dateTimestamp"])]
+)
 data class Expense(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     @androidx.room.ColumnInfo(defaultValue = "1705622400000") // Provide a default for migrations if needed, or handle via proper migration
@@ -57,8 +74,10 @@ data class Expense(
 )
 
 data class TopProduct(
+    val variantId: Int,
     val productName: String,
     val variantName: String,
     val totalQty: Int,
-    val totalRevenue: Double
+    val totalRevenue: Double,
+    val totalProfit: Double
 )

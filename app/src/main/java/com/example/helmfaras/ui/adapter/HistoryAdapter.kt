@@ -11,6 +11,7 @@ import java.util.Date
 import java.util.Locale
 
 class HistoryAdapter(
+    private val showTotalAmount: Boolean = true,
     private val onItemClick: (TransactionHeader) -> Unit
 ) : RecyclerView.Adapter<HistoryAdapter.ViewHolder>() {
 
@@ -38,33 +39,61 @@ class HistoryAdapter(
             val item = displayItem.header
             val date = Date(item.dateTimestamp)
             val format = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault())
-            
-            // Replaced Transaksi #X with product summary
-            binding.tvItemTitle.text = displayItem.productSummary
-            
             val priceStr = String.format("%,.0f", item.totalAmount).replace(",", ".")
+            val notesStr = if (!item.notes.isNullOrEmpty()) "\n📝 Catatan: ${item.notes}" else ""
+            val cashierStr = "\n👤 Kasir: ${item.cashierName}"
 
-            if (!item.isPaidOff) {
-                // Transaksi DP belum lunas
+            if (item.isExchange) {
+                // === Tampilan khusus transaksi TUKAR BARANG ===
+                binding.tvItemTitle.text = "🔄 TUKAR  ${displayItem.productSummary}"
+                binding.tvItemTitle.setTextColor(android.graphics.Color.parseColor("#1565C0"))
+
+                val selisihLabel = when {
+                    item.totalAmount > 0 -> "Selisih: +Rp $priceStr (${item.paymentMethod})"
+                    item.totalAmount < 0 -> "Kembalian: Rp ${String.format("%,.0f", -item.totalAmount).replace(",", ".")} ke pembeli"
+                    else -> "Tidak ada selisih"
+                }
+                val refStr = if (item.originalTransactionId > 0) "Ref #${item.originalTransactionId}  •  " else ""
+                binding.tvItemSubtitle.text = "$refStr$selisihLabel\n📅 ${format.format(date)}$cashierStr"
+                binding.tvItemSubtitle.setTextColor(android.graphics.Color.parseColor("#1565C0"))
+
+                // Card background biru muda
+                (binding.root as? com.google.android.material.card.MaterialCardView)
+                    ?.setCardBackgroundColor(android.graphics.Color.parseColor("#E3F2FD"))
+
+            } else if (!item.isPaidOff) {
+                // === Transaksi DP belum lunas ===
+                binding.tvItemTitle.text = displayItem.productSummary
+                binding.tvItemTitle.setTextColor(android.graphics.Color.parseColor("#212121"))
+
                 val dpStr = String.format("%,.0f", item.dpAmount).replace(",", ".")
                 val sisaStr = String.format("%,.0f", item.totalAmount - item.dpAmount).replace(",", ".")
-                binding.tvItemSubtitle.text = "⏳DP - DP: Rp $dpStr | Sisa: Rp $sisaStr • ${format.format(date)}\nTotal: Rp $priceStr"
-                binding.tvItemSubtitle.setTextColor(android.graphics.Color.parseColor("#FF8F00"))
+                val totalSuffix = if (showTotalAmount) "\nTotal Tagihan: Rp $priceStr" else ""
+                binding.tvItemSubtitle.text = "⏳ DP — Terbayar: Rp $dpStr | Sisa: Rp $sisaStr\n📅 ${format.format(date)}$totalSuffix$notesStr$cashierStr"
+                binding.tvItemSubtitle.setTextColor(android.graphics.Color.parseColor("#E65100"))
+
+                (binding.root as? com.google.android.material.card.MaterialCardView)
+                    ?.setCardBackgroundColor(android.graphics.Color.WHITE)
+
             } else {
-                binding.tvItemSubtitle.text = "${item.paymentMethod} • ${format.format(date)} - Rp $priceStr"
-                binding.tvItemSubtitle.setTextColor(android.graphics.Color.parseColor("#757575"))
+                // === Transaksi biasa ===
+                binding.tvItemTitle.text = displayItem.productSummary
+                binding.tvItemTitle.setTextColor(android.graphics.Color.parseColor("#212121"))
+
+                val totalSuffix = if (showTotalAmount) " — Rp $priceStr" else ""
+                binding.tvItemSubtitle.text = "${item.paymentMethod}${totalSuffix}\n📅 ${format.format(date)}$notesStr$cashierStr"
+                binding.tvItemSubtitle.setTextColor(android.graphics.Color.parseColor("#616161"))
+
+                (binding.root as? com.google.android.material.card.MaterialCardView)
+                    ?.setCardBackgroundColor(android.graphics.Color.WHITE)
             }
-            
-            binding.root.setOnClickListener {
-                onItemClick(item)
-            }
+
+            binding.root.setOnClickListener { onItemClick(item) }
 
             val printAction = onPrintClick
             if (printAction != null) {
                 binding.btnItemPrint.visibility = android.view.View.VISIBLE
-                binding.btnItemPrint.setOnClickListener {
-                    printAction.invoke(item)
-                }
+                binding.btnItemPrint.setOnClickListener { printAction.invoke(item) }
             } else {
                 binding.btnItemPrint.visibility = android.view.View.GONE
             }

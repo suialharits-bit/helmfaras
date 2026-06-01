@@ -1,5 +1,6 @@
 package com.example.helmfaras.ui
 
+import com.example.helmfaras.utils.CurrencyUtils
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -49,6 +50,9 @@ class ProductFragment : Fragment() {
         setupDynamicInputs()
         setupListeners()
         setupObservers()
+
+        CurrencyUtils.setupCurrencyFormat(binding.etBulkPrice)
+        CurrencyUtils.setupCurrencyFormat(binding.etBulkCostPrice)
         viewModel.loadDistinctValues()
     }
     
@@ -125,10 +129,10 @@ class ProductFragment : Fragment() {
         val color = binding.etManualColor.text.toString().trim()
         val size = binding.etManualSize.text.toString().trim()
         
-        val priceStr = binding.etBulkPrice.text.toString().trim()
+        val priceStr = CurrencyUtils.cleanNumberString(binding.etBulkPrice.text.toString())
         val price = priceStr.toDoubleOrNull()
         
-        val costPriceStr = binding.etBulkCostPrice.text.toString().trim()
+        val costPriceStr = CurrencyUtils.cleanNumberString(binding.etBulkCostPrice.text.toString())
         val costPrice = costPriceStr.toDoubleOrNull() ?: 0.0
         
         // Stock removed as per request (default to infinity/high number)
@@ -187,8 +191,8 @@ class ProductFragment : Fragment() {
         
         // Optional variants: If empty, generate default
         val variantsToSave = if (tempVariants.isEmpty()) {
-             val priceStr = binding.etBulkPrice.text.toString().trim()
-             val costPriceStr = binding.etBulkCostPrice.text.toString().trim()
+             val priceStr = CurrencyUtils.cleanNumberString(binding.etBulkPrice.text.toString())
+             val costPriceStr = CurrencyUtils.cleanNumberString(binding.etBulkCostPrice.text.toString())
              
              if (priceStr.isEmpty()) {
                   Toast.makeText(requireContext(), "Harga Jual wajib diisi (untuk varian default)", Toast.LENGTH_SHORT).show()
@@ -225,4 +229,6 @@ class ProductFragment : Fragment() {
         binding.etManualColor.setText("")
         binding.etManualSize.setText("")
     }
+
 }
+

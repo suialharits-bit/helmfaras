@@ -36,7 +36,8 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     // For POS Grid
     data class PosProductItem(
         val master: ProductMaster,
-        val displayPrice: Double // e.g., min price or first variant price
+        val displayPrice: Double, // e.g., min price or first variant price
+        val displayCostPrice: Double = 0.0 // Modal
     )
     
     private val _posProducts = MutableLiveData<List<PosProductItem>>()
@@ -102,6 +103,9 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     private val _transactionHistory = MutableLiveData<List<TransactionDisplayItem>>()
     val transactionHistory: LiveData<List<TransactionDisplayItem>> = _transactionHistory
 
+    private val _productHistory = MutableLiveData<List<TransactionDisplayItem>>()
+    val productHistory: LiveData<List<TransactionDisplayItem>> = _productHistory
+
 
 
 
@@ -134,6 +138,12 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     private val _revenue = MutableLiveData(0.0)
     val revenue: LiveData<Double> = _revenue
 
+    private val _transactionCount = MutableLiveData(0)
+    val transactionCount: LiveData<Int> = _transactionCount
+
+    private val _totalItemsSold = MutableLiveData(0)
+    val totalItemsSold: LiveData<Int> = _totalItemsSold
+
     // Functions
     fun loadMasters() {
         viewModelScope.launch {
@@ -161,7 +171,8 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
             val items = masters.map { master ->
                 val masterVariants = variants.filter { it.masterId == master.id }
                 val price = masterVariants.minOfOrNull { it.price } ?: 0.0
-                PosProductItem(master, price)
+                val cost = masterVariants.minOfOrNull { it.costPrice } ?: 0.0
+                PosProductItem(master, price, cost)
             }.sortedBy { it.displayPrice }
             _posProducts.value = items
         }
@@ -185,6 +196,119 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     
     suspend fun getMasterName(id: Int): String {
         return repository.getMasterById(id)?.let { "${it.brand} ${it.modelName}" } ?: "Unknown"
+    }
+
+    suspend fun getAllMasters(): List<ProductMaster> {
+        return repository.getAllMasters()
+    }
+
+    suspend fun getAllVariants(): List<ProductVariant> {
+        return repository.getAllVariants()
+    }
+
+    suspend fun exportProductsToCsv(): String {
+        val masters = repository.getAllMasters()
+        val variants = repository.getAllVariants()
+        
+        val sb = StringBuilder()
+        sb.append("Merk;Model;Varian;Harga Jual;Harga Modal;Stok\n")
+        
+        masters.forEach { master ->
+            val mVariants = variants.filter { it.masterId == master.id }
+            mVariants.forEach { v ->
+                val variantLabel = when {
+                    v.color.isNotEmpty() && v.size.isNotEmpty() -> "${v.color} - ${v.size}"
+                    v.color.isNotEmpty() -> v.color
+                    v.size.isNotEmpty() -> v.size
+                    else -> "Default"
+                }
+                sb.append("${master.brand};${master.modelName};$variantLabel;${v.price};${v.costPrice};${v.stock}\n")
+            }
+        }
+        return sb.toString()
+    }
+
+    suspend fun exportDetailedReportToCsv(periodText: String, start: Long, end: Long): String {
+        val headers = repository.getTransactionsByDateRange(start, end)
+        val expensesList = repository.getExpensesByDateRange(start, end)
+        val topSelling = repository.getTopSellingProductsInRange(start, end)
+        
+        val sb = StringBuilder()
+        val sdf = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+
+        // 1. Header & Summary
+        sb.append("LAPORAN KEUANGAN GALLERY HELMET PAYAKUMBUH\n")
+        sb.append("Periode:;$periodText\n\n")
+        
+        val totalRevenue = _revenue.value ?: 0.0
+        val totalExp = _totalExpenses.value ?: 0.0
+        val net = _netProfit.value ?: 0.0
+        
+        sb.append("RINGKASAN\n")
+        sb.append("Total Pendapatan (Omset);Rp ${String.format("%.0f", totalRevenue)}\n")
+        sb.append("Total Pengeluaran;Rp ${String.format("%.0f", totalExp)}\n")
+        sb.append("Laba Bersih;Rp ${String.format("%.0f", net)}\n\n")
+
+        // 2. Detail Penjualan
+        sb.append("DETAIL TRANSAKSI PENJUALAN\n")
+        sb.append("Tanggal;Kasir;Jenis;Nama Produk;Varian;Qty;Harga Jual;Harga Modal;Total Pendapatan;Total Modal;Laba Kotor;Catatan\n")
+        
+        headers.sortedByDescending { it.dateTimestamp }.forEach { header ->
+            val items = repository.getTransactionItems(header.id)
+            val type = if (header.isPaidOff) "Lunas" else "DP/Cicilan"
+            
+            items.forEach { item ->
+                val cost = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else 0.0
+                val revenue = item.priceSnapshot * item.quantity
+                val totalCost = cost * item.quantity
+                val profit = revenue - totalCost
+                
+                sb.append("${sdf.format(java.util.Date(header.dateTimestamp))};")
+                sb.append("${header.cashierName};")
+                sb.append("$type;")
+                sb.append("${item.productNameSnapshot};")
+                sb.append("${item.variantSnapshot};")
+                sb.append("${item.quantity};")
+                sb.append("${item.priceSnapshot};")
+                sb.append("$cost;")
+                sb.append("$revenue;")
+                sb.append("$totalCost;")
+                sb.append("$profit;")
+                sb.append("${(header.notes ?: "").replace("\n", " ")};")
+                sb.append("\n")
+            }
+        }
+        sb.append("\n")
+
+        // 3. Detail Pengeluaran & Pemasukan Manual
+        sb.append("DETAIL PENGELUARAN & PEMASUKAN LAIN\n")
+        sb.append("Tanggal;Jenis;Kategori;Nominal;Catatan\n")
+        
+        val nonReporting = listOf("Uang Masuk", "Uang Keluar")
+        expensesList.filter { it.description !in nonReporting }.sortedByDescending { it.dateTimestamp }.forEach { exp ->
+            val type = if (exp.isIncome) "Pemasukan" else "Pengeluaran"
+            sb.append("${sdf.format(java.util.Date(exp.dateTimestamp))};")
+            sb.append("$type;")
+            sb.append("${exp.description};")
+            sb.append("${exp.amount};")
+            sb.append("${(exp.notes ?: "").replace("\n", " ")};")
+            sb.append("\n")
+        }
+        sb.append("\n")
+
+        // 4. Produk Terlaris
+        sb.append("AKUMULASI PRODUK TERJUAL\n")
+        sb.append("Nama Produk;Varian;Total Terjual;Total Omset;Total Laba\n")
+        topSelling.forEach { ts ->
+            sb.append("${ts.productName};")
+            sb.append("${ts.variantName};")
+            sb.append("${ts.totalQty};")
+            sb.append("${ts.totalRevenue};")
+            sb.append("${ts.totalProfit};")
+            sb.append("\n")
+        }
+
+        return sb.toString()
     }
 
     fun loadTopProducts(date: Long? = null, month: Int? = null, year: Int? = null) {
@@ -264,7 +388,19 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
         loadPosProducts()
     }
 
+    private var customTotalPrice: Double? = null
+
+    fun setCustomTotalPrice(price: Double?) {
+        customTotalPrice = price
+        if (price != null) {
+            _totalPrice.value = price
+        } else {
+            calculateTotal()
+        }
+    }
+
     fun addToCart(variant: ProductVariant, masterName: String) {
+        customTotalPrice = null
         val currentList = _cartItems.value?.toMutableList() ?: mutableListOf()
         val existingIndex = currentList.indexOfFirst { it.variant.id == variant.id }
         
@@ -279,11 +415,16 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     }
     
     fun clearCart() {
+        customTotalPrice = null
         _cartItems.value = emptyList()
         calculateTotal()
     }
     
     private fun calculateTotal() {
+        if (customTotalPrice != null) {
+            _totalPrice.value = customTotalPrice
+            return
+        }
         var total = 0.0
         _cartItems.value?.forEach { 
             total += it.getEffectivePrice() * it.qty
@@ -292,6 +433,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     }
 
     fun removeFromCart(item: CartItem) {
+        customTotalPrice = null
         val currentList = _cartItems.value?.toMutableList() ?: return
         currentList.remove(item)
         _cartItems.value = currentList
@@ -299,6 +441,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     }
     
     fun updateCartItemQty(item: CartItem, change: Int) {
+        customTotalPrice = null
         val currentList = _cartItems.value?.toMutableList() ?: return
         val index = currentList.indexOfFirst { it.variant.id == item.variant.id }
         
@@ -317,6 +460,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     }
     
     fun updateCartItemPrice(item: CartItem, newPrice: Double) {
+        customTotalPrice = null
         val currentList = _cartItems.value?.toMutableList() ?: return
         val index = currentList.indexOfFirst { it.variant.id == item.variant.id }
         
@@ -345,6 +489,8 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
         cashAmount: Double = 0.0, 
         qrisAmount: Double = 0.0, 
         dateTimestamp: Long = System.currentTimeMillis(),
+        notes: String? = null,
+        cashierName: String = "Admin",
         onPrintReady: ((TransactionHeader, List<TransactionItem>) -> Unit)? = null
     ) {
         val currentCart = _cartItems.value ?: return
@@ -364,6 +510,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
                         else -> "Default"
                     },
                     priceSnapshot = it.getEffectivePrice(), // Use effective price which includes custom changes
+                    costPriceSnapshot = it.variant.costPrice,
                     quantity = it.qty
                 )
             }
@@ -373,7 +520,9 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
                 totalAmount = total,
                 paymentMethod = paymentMethod,
                 cashAmount = if (paymentMethod == "Cash" && cashAmount == 0.0) total else cashAmount, 
-                qrisAmount = if (paymentMethod == "QRIS" && qrisAmount == 0.0) total else qrisAmount
+                qrisAmount = if (paymentMethod == "QRIS" && qrisAmount == 0.0) total else qrisAmount,
+                notes = notes,
+                cashierName = cashierName
             )
             
             // Correction: cashAmount should ideally be what was actually paid for the transaction portion.
@@ -386,6 +535,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
             
             clearCart()
             loadHistory() // Refresh history
+            loadCashBalance() // Refresh saldo
         }
     }
 
@@ -396,9 +546,9 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
                     repository.getTransactionsByMonth(month, year)
                 }
                 date == null -> {
-                    // Limit to last 3 days (2 days ago, yesterday, today)
+                    // Limit to last 5 days
                     val cal = java.util.Calendar.getInstance()
-                    cal.add(java.util.Calendar.DAY_OF_YEAR, -2)
+                    cal.add(java.util.Calendar.DAY_OF_YEAR, -4)
                     cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
                     cal.set(java.util.Calendar.MINUTE, 0)
                     cal.set(java.util.Calendar.SECOND, 0)
@@ -413,9 +563,17 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
                 }
             }
             
+            val transactionIds = headers.map { it.id }
+            val allItems = if (transactionIds.isNotEmpty()) {
+                repository.getItemsForTransactions(transactionIds)
+            } else {
+                emptyList()
+            }
+            val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
+            
             val displayItems = headers.map { header ->
-                val items = repository.getTransactionItems(header.id)
-                val summary = items.joinToString(", ") { "${it.productNameSnapshot} (${it.quantity})" }
+                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                val summary = items.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}] (${it.quantity}x)" }
                 TransactionDisplayItem(header, summary)
             }
             _transactionHistory.value = displayItems
@@ -425,9 +583,17 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     fun loadHistoryByMonth(month: Int, year: Int) {
         viewModelScope.launch {
             val headers = repository.getTransactionsByMonth(month, year)
+            val transactionIds = headers.map { it.id }
+            val allItems = if (transactionIds.isNotEmpty()) {
+                repository.getItemsForTransactions(transactionIds)
+            } else {
+                emptyList()
+            }
+            val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
+            
             val displayItems = headers.map { header ->
-                val items = repository.getTransactionItems(header.id)
-                val summary = items.joinToString(", ") { "${it.productNameSnapshot} (${it.quantity})" }
+                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                val summary = items.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}] (${it.quantity}x)" }
                 TransactionDisplayItem(header, summary)
             }
             _transactionHistory.value = displayItems
@@ -438,9 +604,17 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
     fun loadPendingDpTransactions() {
         viewModelScope.launch {
             val headers = repository.getPendingDpTransactions()
+            val transactionIds = headers.map { it.id }
+            val allItems = if (transactionIds.isNotEmpty()) {
+                repository.getItemsForTransactions(transactionIds)
+            } else {
+                emptyList()
+            }
+            val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
+            
             val displayItems = headers.map { header ->
-                val items = repository.getTransactionItems(header.id)
-                val summary = items.joinToString(", ") { "${it.productNameSnapshot} (${it.quantity})" }
+                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                val summary = items.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}] (${it.quantity}x)" }
                 TransactionDisplayItem(header, summary)
             }
             _transactionHistory.value = displayItems
@@ -454,11 +628,13 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
 
     suspend fun getTransactionItems(headerId: Int): List<TransactionDetailItem> {
         val items = repository.getTransactionItems(headerId)
-        val variants = repository.getAllVariants() // Or optimize to fetch only needed IDs
+        val allVariants = repository.getAllVariants()
         
         return items.map { item ->
-            val variant = variants.find { it.id == item.variantId }
-            val cost = variant?.costPrice ?: 0.0
+            // Use snapshot if available (non-zero), otherwise fallback to variant (legacy)
+            val cost = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else {
+                allVariants.find { it.id == item.variantId }?.costPrice ?: 0.0
+            }
             TransactionDetailItem(item, cost)
         }
     }
@@ -467,6 +643,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
         viewModelScope.launch {
             repository.updateTransactionPrice(headerId, items)
             loadHistory() // Refresh history list
+            loadCashBalance() // Refresh saldo
         }
     }
 
@@ -474,10 +651,84 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
         viewModelScope.launch {
             repository.deleteTransaction(headerId)
             loadHistory() // Refresh list
+            loadCashBalance() // Refresh saldo
         }
     }
 
-    // === DP (Down Payment) Functions ===
+    // === Tukar Barang ===
+
+    /** Data class untuk produk pengganti dalam tukar barang. Mendukung banyak produk. */
+    data class ExchangeNewItem(
+        val variant: ProductVariant,
+        val productName: String,
+        val price: Double,  // bisa di-override dari harga variant
+        val qty: Int
+    )
+
+    /**
+     * Proses tukar barang — mendukung 1 item lama → BANYAK item baru.
+     * Selisih harga dihitung otomatis. Tidak mengubah stok.
+     */
+    fun processExchangeMulti(
+        originalHeaderId: Int,
+        oldItems: List<TransactionItem>,
+        newItems: List<ExchangeNewItem>,
+        paymentMethod: String,
+        cashierName: String = "Admin",
+        onComplete: ((TransactionHeader, List<TransactionItem>) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val oldTotal = oldItems.sumOf { it.priceSnapshot * it.quantity }
+            val newTotal = newItems.sumOf { it.price * it.qty }
+            val selisih = newTotal - oldTotal
+            val absSelisih = kotlin.math.abs(selisih)
+
+            val transactionItems = newItems.map { item ->
+                val variantSnapshot = when {
+                    item.variant.color.isNotEmpty() && item.variant.size.isNotEmpty() -> "${item.variant.color} - ${item.variant.size}"
+                    item.variant.color.isNotEmpty() -> item.variant.color
+                    item.variant.size.isNotEmpty() -> item.variant.size
+                    else -> "Default"
+                }
+                TransactionItem(
+                    transactionId = 0,
+                    variantId = item.variant.id,
+                    productNameSnapshot = item.productName,
+                    variantSnapshot = variantSnapshot,
+                    priceSnapshot = item.price,
+                    costPriceSnapshot = item.variant.costPrice,
+                    quantity = item.qty
+                )
+            }
+
+            val oldProductSummary = oldItems.joinToString(", ") { "${it.productNameSnapshot} [${it.variantSnapshot}]" }
+            val notesTukar = if (selisih >= 0) {
+                "Tukar dari #$originalHeaderId — $oldProductSummary"
+            } else {
+                "Tukar dari #$originalHeaderId — $oldProductSummary (Kembalian: Rp ${String.format("%.0f", absSelisih)})"
+            }
+
+            val exchangeHeader = TransactionHeader(
+                dateTimestamp = System.currentTimeMillis(),
+                totalAmount = selisih,
+                paymentMethod = paymentMethod,
+                cashAmount = if (selisih >= 0 && paymentMethod == "Cash") absSelisih else 0.0,
+                qrisAmount = if (selisih >= 0 && paymentMethod == "QRIS") absSelisih else 0.0,
+                isPaidOff = true,
+                notes = notesTukar,
+                cashierName = cashierName,
+                isExchange = true,
+                originalTransactionId = originalHeaderId
+            )
+
+            val savedId = repository.saveTransaction(exchangeHeader, transactionItems)
+            val completeHeader = exchangeHeader.copy(id = savedId)
+            onComplete?.invoke(completeHeader, transactionItems)
+            loadHistory()
+            loadCashBalance()
+        }
+    }
+
 
     /**
      * Checkout dengan pembayaran DP (uang muka).
@@ -485,9 +736,11 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
      * isPaidOff = false agar laporan kas tidak menghitung lebih.
      */
     fun checkoutPaymentDp(
-        dpAmount: Double,
-        paymentMethod: String = "DP-Cash", // "DP-Cash" atau "DP-QRIS"
+        dpAmount: Double, 
+        paymentMethod: String, 
         dateTimestamp: Long = System.currentTimeMillis(),
+        notes: String? = null,
+        cashierName: String = "Admin",
         onPrintReady: ((TransactionHeader, List<TransactionItem>) -> Unit)? = null
     ) {
         val currentCart = _cartItems.value ?: return
@@ -507,6 +760,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
                         else -> "Default"
                     },
                     priceSnapshot = it.getEffectivePrice(),
+                    costPriceSnapshot = it.variant.costPrice,
                     quantity = it.qty
                 )
             }
@@ -522,7 +776,9 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
                 cashAmount = cashPaid,
                 qrisAmount = qrisPaid,
                 dpAmount = dpAmount,
-                isPaidOff = false // Belum lunas!
+                isPaidOff = false, // Belum lunas!
+                notes = notes,
+                cashierName = cashierName
             )
 
             val savedId = repository.saveTransaction(finalHeader, transactionItems)
@@ -532,6 +788,7 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
 
             clearCart()
             loadHistory()
+            loadCashBalance()
         }
     }
 
@@ -547,16 +804,21 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            val sisa = totalAmount - dpAmount
-            // Dari DP sebelumnya: kita perlu tahu berapa cashAmount & qrisAmount lama
-            // Cara termudah: update dengan menambah sisa ke kolom yang sesuai
-            // Kita simpan total cashAmount = dpAmount (lama) + sisa jika cash
-            val newCash = if (sisaPaymentMethod == "Cash") dpAmount + sisa else dpAmount
-            val newQris = if (sisaPaymentMethod == "QRIS") sisa else 0.0
+            val header = repository.getHeaderById(headerId)
+            if (header == null) return@launch
 
-            // Jika DP pakai QRIS, adjust:
-            // Logika: kita tidak track mana dp-cash/dp-qris secara terpisah setelah lunas,
-            // cukup total cashAmount dan qrisAmount mencerminkan keseluruhan transaksi.
+            val sisa = totalAmount - dpAmount
+            
+            // Start from existing amounts to preserve mixed payment portions
+            var newCash = header.cashAmount
+            var newQris = header.qrisAmount
+
+            if (sisaPaymentMethod == "Cash") {
+                newCash += sisa
+            } else {
+                newQris += sisa
+            }
+
             repository.updateDpStatus(
                 id = headerId,
                 dp = totalAmount, // dpAmount sekarang = total (sudah lunas)
@@ -647,9 +909,9 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
                     currentTransactions = repository.getTransactionsByDate(date)
                 }
                 else -> {
-                    // Limit to last 3 days
+                    // Limit to last 30 days
                     val cal = java.util.Calendar.getInstance()
-                    cal.add(java.util.Calendar.DAY_OF_YEAR, -2)
+                    cal.add(java.util.Calendar.DAY_OF_YEAR, -29)
                     cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
                     cal.set(java.util.Calendar.MINUTE, 0)
                     cal.set(java.util.Calendar.SECOND, 0)
@@ -667,16 +929,60 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
             // Optimize: Use DB Sums instead of loading all time lists
             loadCashBalance()
 
+            val allVariants = repository.getAllVariants()
+
+            val transactionIds = currentTransactions.map { it.id }
+            val allItems = if (transactionIds.isNotEmpty()) {
+                repository.getItemsForTransactions(transactionIds)
+            } else {
+                emptyList()
+            }
+            val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
+
             // Prepare detailed report items for sales
             val reportItems = currentTransactions.map { header ->
-                val items = repository.getTransactionItems(header.id)
-                val detailString = items.joinToString(", ") { "${it.productNameSnapshot} (${it.quantity})" }
+                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                // Legacy check: If Paid but cash/qris are 0, assume totalAmount was received
+                val paymentReceived = if (header.isPaidOff && (header.cashAmount + header.qrisAmount == 0.0)) {
+                    header.totalAmount
+                } else {
+                    header.cashAmount + header.qrisAmount
+                }
+                
+                var totalRealizedProfit = 0.0
+                var detailString = items.joinToString("\n") { item ->
+                    val costPrice = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else {
+                        // Fallback logic for legacy data
+                        allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
+                    }
+                    val itemTotalProfit = (item.priceSnapshot - costPrice) * item.quantity
+                    // Pro-rate the profit for each item based on current payment
+                    val realizedItemProfit = if (header.totalAmount > 0) {
+                        (paymentReceived / header.totalAmount) * itemTotalProfit
+                    } else itemTotalProfit
+                    
+                    totalRealizedProfit += realizedItemProfit
+
+                    "${item.productNameSnapshot} (${item.quantity})\n" +
+                    "Realisasi Untung: Rp ${String.format("%,.0f", realizedItemProfit).replace(",", ".")}"
+                }
+
+                // Add DP Label and Payment status
+                val isPartial = !header.isPaidOff || (header.dpAmount > 0 && header.cashAmount + header.qrisAmount < header.totalAmount)
+                if (isPartial) {
+                    val paidStr = String.format("%,.0f", paymentReceived).replace(",", ".")
+                    val totalStr = String.format("%,.0f", header.totalAmount).replace(",", ".")
+                    detailString = "[Cicilan/DP: $paidStr / $totalStr]\n$detailString"
+                }
+
                 com.example.helmfaras.ui.adapter.ReportItem(
-                    description = "Penjualan",
-                    amount = header.totalAmount,
+                    description = if (isPartial) "Pemasukan (Sebagian)" else "Penjualan (Lunas)",
+                    amount = paymentReceived,
                     timestamp = header.dateTimestamp,
                     isIncome = true,
-                    subDetail = "$detailString (${header.paymentMethod})"
+                    subDetail = detailString,
+                    notes = header.notes,
+                    profit = totalRealizedProfit
                 )
             }
             _reportSales.value = reportItems
@@ -693,19 +999,46 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
             
             var totalRevenue = 0.0
             var totalSalesProfit = 0.0
-            val allVariants = repository.getAllVariants()
             
             currentTransactions.forEach { header ->
-                totalRevenue += header.totalAmount
-                val items = repository.getTransactionItems(header.id)
-                items.forEach { item ->
-                    val variant = allVariants.find { it.id == item.variantId }
-                    val costPrice = variant?.costPrice ?: 0.0
-                    totalSalesProfit += (item.priceSnapshot - costPrice) * item.quantity
+                // Legacy check
+                val paymentReceived = if (header.isPaidOff && (header.cashAmount + header.qrisAmount == 0.0)) {
+                    header.totalAmount
+                } else {
+                    header.cashAmount + header.qrisAmount
                 }
+                totalRevenue += paymentReceived
+                
+                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                var potentialTransactionProfit = 0.0
+                items.forEach { item ->
+                    val costPrice = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else {
+                        // Fallback logic for legacy data
+                        allVariants.find { it.id == item.variantId }?.costPrice ?: 0.0
+                    }
+                    potentialTransactionProfit += (item.priceSnapshot - costPrice) * item.quantity
+                }
+                
+                // Realized Profit = (Received / Total) * Potential Profit
+                val realizedTransactionProfit = if (header.totalAmount > 0) {
+                    (paymentReceived / header.totalAmount) * potentialTransactionProfit
+                } else potentialTransactionProfit
+                
+                totalSalesProfit += realizedTransactionProfit
             }
             
             _revenue.value = totalRevenue
+            
+            // Operational Metrics
+            _transactionCount.value = currentTransactions.size
+            
+            var totalQty = 0
+            currentTransactions.forEach { header ->
+                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                totalQty += items.sumOf { it.quantity }
+            }
+            _totalItemsSold.value = totalQty
+
             _salesProfit.value = totalSalesProfit
             _netProfit.value = totalSalesProfit + totalManualIncome - totalExp
             
@@ -729,6 +1062,102 @@ class MainViewModel(private val repository: HelmRepository) : ViewModel() {
             _totalCashIncome.value = totalInc
             _totalCashExpense.value = totalExpense
             _totalCashBalance.value = totalInc - totalExpense
+        }
+    }
+
+    fun purgeOldData(months: Int, onComplete: () -> Unit) {
+        viewModelScope.launch {
+            val calendar = java.util.Calendar.getInstance()
+            calendar.add(java.util.Calendar.MONTH, -months)
+            val cutoff = calendar.timeInMillis
+            
+            repository.purgeHistory(cutoff)
+            
+            // Refresh counts/data
+            loadExpenses(date = System.currentTimeMillis())
+            loadCashBalance()
+            onComplete()
+        }
+    }
+
+    fun purgeSpecificMonth(month: Int, year: Int, onComplete: () -> Unit) {
+        viewModelScope.launch {
+            val calendar = java.util.Calendar.getInstance()
+            calendar.set(year, month, 1, 0, 0, 0)
+            calendar.set(java.util.Calendar.MILLISECOND, 0)
+            val start = calendar.timeInMillis
+            
+            calendar.add(java.util.Calendar.MONTH, 1)
+            val end = calendar.timeInMillis - 1
+            
+            repository.purgeHistoryInRange(start, end)
+            
+            // Refresh
+            loadExpenses(date = System.currentTimeMillis())
+            loadCashBalance()
+            onComplete()
+        }
+    }
+
+    fun purgeDataInRange(start: Long, end: Long, onComplete: () -> Unit) {
+        viewModelScope.launch {
+            repository.purgeHistoryInRange(start, end)
+            
+            // Refresh
+            loadExpenses(date = System.currentTimeMillis())
+            loadCashBalance()
+            onComplete()
+        }
+    }
+
+    fun loadTransactionsByProduct(vId: Int, start: Long, end: Long) {
+        viewModelScope.launch {
+            val allVariants = repository.getAllVariants()
+            val headers = repository.getTransactionsByVariantInRange(vId, start, end)
+            
+            val transactionIds = headers.map { it.id }
+            val allItems = if (transactionIds.isNotEmpty()) {
+                repository.getItemsForTransactions(transactionIds)
+            } else {
+                emptyList()
+            }
+            val itemsGroupedByTransaction = allItems.groupBy { it.transactionId }
+
+            val displays = mutableListOf<TransactionDisplayItem>()
+            headers.forEach { header ->
+                val items = itemsGroupedByTransaction[header.id] ?: emptyList()
+                // Legacy check
+                val paymentReceived = if (header.isPaidOff && (header.cashAmount + header.qrisAmount == 0.0)) {
+                    header.totalAmount
+                } else {
+                    header.cashAmount + header.qrisAmount
+                }
+
+                // Filter specifically for the variant being audited
+                val targetItems = items.filter { it.variantId == vId }
+                
+                if (targetItems.isNotEmpty()) {
+                    val totalQty = targetItems.sumOf { it.quantity }
+                    val itemPrice = targetItems.first().priceSnapshot
+                    val itemCost = if (targetItems.first().costPriceSnapshot > 0) targetItems.first().costPriceSnapshot else {
+                        allVariants.find { it.id == vId }?.costPrice ?: 0.0
+                    }
+                    
+                    val itemRevenue = totalQty * itemPrice
+                    val itemProfit = totalQty * (itemPrice - itemCost)
+                    
+                    val itemsStr = "${targetItems.first().productNameSnapshot} (${totalQty} pcs)\n" +
+                                   "Jual: Rp ${String.format("%,.0f", itemPrice).replace(",", ".")} | " +
+                                   "Modal: Rp ${String.format("%,.0f", itemCost).replace(",", ".")} | " +
+                                   "Untung: Rp ${String.format("%,.0f", itemProfit).replace(",", ".")}"
+                                   
+                    displays.add(TransactionDisplayItem(
+                        header = header,
+                        productSummary = itemsStr
+                    ))
+                }
+            }
+            _productHistory.value = displays
         }
     }
 }

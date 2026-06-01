@@ -14,7 +14,17 @@
         android:text="Detail Transaksi"
         android:textSize="20sp"
         android:textStyle="bold"
-        android:layout_marginBottom="16dp"/>
+        android:layout_marginBottom="8dp"/>
+
+    <TextView
+        android:id="@+id/tv_dialog_notes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Catatan: -"
+        android:textSize="14sp"
+        android:textColor="#555555"
+        android:layout_marginBottom="16dp"
+        android:visibility="gone"/>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rv_transaction_items"
@@ -72,6 +82,15 @@
             android:backgroundTint="#D32F2F"
             android:textColor="@android:color/white"/>
 
+        <Button
+            android:id="@+id/btn_tukar_barang"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🔄 Tukar"
+            android:backgroundTint="#1565C0"
+            android:textColor="@android:color/white"
+            android:layout_marginStart="8dp"
+            android:visibility="gone"/>
 
         <View
             android:layout_width="0dp"

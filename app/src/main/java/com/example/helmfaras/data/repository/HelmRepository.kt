@@ -101,6 +101,10 @@ class HelmRepository(
         return transactionDao.getItemsByTransactionId(headerId)
     }
 
+    suspend fun getItemsForTransactions(transactionIds: List<Int>): List<TransactionItem> {
+        return transactionDao.getItemsForTransactions(transactionIds)
+    }
+
     suspend fun updateTransactionPrice(headerId: Int, items: List<TransactionItem>) {
         var newTotal = 0.0
         items.forEach { item ->
@@ -139,6 +143,10 @@ class HelmRepository(
         return transactionDao.getPendingDpTransactions()
     }
 
+    suspend fun getHeaderById(id: Int): TransactionHeader? {
+        return transactionDao.getHeaderById(id)
+    }
+
     suspend fun deleteTransaction(headerId: Int) {
         transactionDao.deleteItemsByTransactionId(headerId)
         transactionDao.deleteHeader(headerId)
@@ -149,14 +157,12 @@ class HelmRepository(
     suspend fun getTopSellingProductsInRange(start: Long, end: Long) = 
         transactionDao.getTopSellingItemsInRange(start, end)
 
+    suspend fun getTransactionsByVariantInRange(vId: Int, start: Long, end: Long) = 
+        transactionDao.getTransactionsByVariantInRange(vId, start, end)
+
     suspend fun getTransactionsByMonth(month: Int, year: Int): List<TransactionHeader> {
         val calendar = java.util.Calendar.getInstance()
-        calendar.set(java.util.Calendar.YEAR, year)
-        calendar.set(java.util.Calendar.MONTH, month)
-        calendar.set(java.util.Calendar.DAY_OF_MONTH, 1)
-        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
-        calendar.set(java.util.Calendar.MINUTE, 0)
-        calendar.set(java.util.Calendar.SECOND, 0)
+        calendar.set(year, month, 1, 0, 0, 0)
         calendar.set(java.util.Calendar.MILLISECOND, 0)
         val start = calendar.timeInMillis
         
@@ -181,5 +187,17 @@ class HelmRepository(
     suspend fun getTotalExpenseCashAllTime(): Double = expenseDao.getTotalExpenseCashAllTime() ?: 0.0
     suspend fun getTotalManualIncomeCashAllTime(): Double = expenseDao.getTotalManualIncomeCashAllTime() ?: 0.0
     suspend fun getTotalCashIncomeAllTime(): Double = transactionDao.getTotalCashIncomeAllTime() ?: 0.0
+
+    suspend fun purgeHistory(beforeTimestamp: Long) {
+        transactionDao.deleteItemsBefore(beforeTimestamp)
+        transactionDao.deleteHeadersBefore(beforeTimestamp)
+        expenseDao.deleteExpensesBefore(beforeTimestamp)
+    }
+    
+    suspend fun purgeHistoryInRange(start: Long, end: Long) {
+        transactionDao.deleteItemsInRange(start, end)
+        transactionDao.deleteHeadersInRange(start, end)
+        expenseDao.deleteExpensesInRange(start, end)
+    }
 
 }

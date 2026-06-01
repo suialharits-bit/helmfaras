@@ -9,6 +9,7 @@ import com.example.helmfaras.databinding.ItemGenericBinding
 class TopProductAdapter : RecyclerView.Adapter<TopProductAdapter.ViewHolder>() {
 
     private var items: List<TopProduct> = emptyList()
+    var onItemClick: ((TopProduct) -> Unit)? = null
 
     fun submitList(newItems: List<TopProduct>) {
         items = newItems
@@ -28,10 +29,11 @@ class TopProductAdapter : RecyclerView.Adapter<TopProductAdapter.ViewHolder>() {
 
     inner class ViewHolder(private val binding: ItemGenericBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(item: TopProduct, rank: Int) {
+            binding.root.setOnClickListener { onItemClick?.invoke(item) }
             binding.tvItemTitle.text = "$rank. ${item.productName}"
-            binding.tvItemSubtitle.text = "Varian: ${item.variantName} • Terjual: ${item.totalQty}"
-            
-            // Optional: Show revenue if needed, but qty is usually better for "Top"
+            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            val formattedProfit = numberFormat.format(item.totalProfit).replace("Rp", "Untung: Rp ").replace(",00", "")
+            binding.tvItemSubtitle.text = "Varian: ${item.variantName} • Terjual: ${item.totalQty}\n$formattedProfit"
         }
     }
 }

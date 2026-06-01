@@ -13,6 +13,9 @@ import com.example.helmfaras.databinding.FragmentReportBinding
 import com.example.helmfaras.ui.adapter.ReportDetailAdapter
 import com.example.helmfaras.ui.adapter.ReportItem
 import com.example.helmfaras.ui.adapter.TopProductAdapter
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -23,10 +26,20 @@ class ReportFragment : Fragment() {
     
     private var currentFilterDate: Long? = null
     private var currentFilterMode: String = "Harian"
+    private var currentFilterMonth: Int = -1 // 0-11
+    private var currentFilterYear: Int = -1
+    private var printWebView: android.webkit.WebView? = null // Reference to prevent GC during printing
     
     private val topProductAdapter = TopProductAdapter()
     private val incomeAdapter = ReportDetailAdapter(isIncomeMode = true)
     private val expenseAdapter = ReportDetailAdapter(isIncomeMode = false)
+
+    private var pendingCsvContent: String? = null
+    private val excelExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        uri?.let {
+            writeCsvToUri(it)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -45,16 +58,19 @@ class ReportFragment : Fragment() {
         setupObservers()
         setupFilter()
         setupPrintButton()
+        setupExcelButton()
+        setupMaintenanceButton()
         
-        // Initial load: default ke Bulan Ini agar konsisten dengan halaman Kas
+        // Initial load: default ke Hari Ini
+        val today = System.currentTimeMillis()
         val cal = Calendar.getInstance()
-        val currentMonth = cal.get(Calendar.MONTH)
-        val currentYear = cal.get(Calendar.YEAR)
-        currentFilterDate = null
-        currentFilterMode = "Bulanan"
-        updatePeriodDisplay(cal.timeInMillis, mode = "Bulanan")
-        viewModel.loadExpenses(month = currentMonth, year = currentYear)
-        viewModel.loadHistory(month = currentMonth, year = currentYear)
+        currentFilterDate = today
+        currentFilterMode = "Harian"
+        currentFilterMonth = cal.get(Calendar.MONTH)
+        currentFilterYear = cal.get(Calendar.YEAR)
+        updatePeriodDisplay(today, mode = "Harian")
+        viewModel.loadExpenses(date = today)
+        viewModel.loadHistory(date = today)
     }
 
     private fun setupViewModel() {
@@ -67,6 +83,12 @@ class ReportFragment : Fragment() {
     private fun setupRecyclerViews() {
         binding.rvTopProducts.layoutManager = LinearLayoutManager(requireContext())
         binding.rvTopProducts.adapter = topProductAdapter
+        
+        topProductAdapter.onItemClick = { item ->
+            val range = getCurrentFilterRange()
+            viewModel.loadTransactionsByProduct(item.variantId, range.first, range.second)
+            showProductTransactionsDialog(item.productName)
+        }
 
         binding.rvIncomeList.layoutManager = LinearLayoutManager(requireContext())
         binding.rvIncomeList.adapter = incomeAdapter
@@ -85,6 +107,161 @@ class ReportFragment : Fragment() {
         }
     }
     
+    private fun setupExcelButton() {
+        binding.btnExportExcel.setOnClickListener {
+            exportToExcel()
+        }
+    }
+    
+    private fun exportToExcel() {
+        val range = getCurrentFilterRange()
+        val periodText = binding.tvCurrentDate.text.toString()
+        
+        viewLifecycleOwner.lifecycleScope.launch {
+            val csv = viewModel.exportDetailedReportToCsv(periodText, range.first, range.second)
+            pendingCsvContent = csv
+            
+            val fileName = "Laporan_${periodText.replace(" ", "_").replace("(", "").replace(")", "")}_${System.currentTimeMillis()}.csv"
+            excelExportLauncher.launch(fileName)
+        }
+    }
+
+    private fun writeCsvToUri(uri: android.net.Uri) {
+        val content = pendingCsvContent ?: return
+        try {
+            requireContext().contentResolver.openOutputStream(uri)?.use { outputStream ->
+                outputStream.write(content.toByteArray())
+            }
+            android.widget.Toast.makeText(requireContext(), "Laporan Excel berhasil disimpan", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(requireContext(), "Gagal menyimpan file: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+        } finally {
+            pendingCsvContent = null
+        }
+    }
+    
+    private fun setupMaintenanceButton() {
+        binding.btnMaintenance.setOnClickListener {
+            showPurgeOptionsDialog()
+        }
+    }
+    
+    private fun showPurgeOptionsDialog() {
+        val options = arrayOf("Data > 3 Bulan Lalu", "Data > 6 Bulan Lalu", "Data > 1 Tahun Lalu", "Hapus Bulan Tertentu", "Hapus Rentang Tanggal")
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Bersihkan Riwayat Data")
+            .setItems(options) { _, which ->
+                when(which) {
+                    0 -> confirmPurgeDialog(3)
+                    1 -> confirmPurgeDialog(6)
+                    2 -> confirmPurgeDialog(12)
+                    3 -> showMonthYearPurgePicker()
+                    4 -> showDateRangePurgePicker()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun confirmPurgeDialog(months: Int) {
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Konfirmasi Hapus Permanen")
+            .setMessage("PERHATIAN: Seluruh riwayat transaksi & pengeluaran lebih dari $months bulan akan DIHAPUS PERMANEN. Stok produk tetap aman. Lanjutkan?")
+            .setPositiveButton("Hapus Sekarang") { _, _ ->
+                viewModel.purgeOldData(months) {
+                    android.widget.Toast.makeText(requireContext(), "Pembersihan Data Berhasil", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showMonthYearPurgePicker() {
+        val calendar = java.util.Calendar.getInstance()
+        val layout = android.widget.LinearLayout(requireContext()).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+        }
+        
+        val pickerMonth = android.widget.NumberPicker(requireContext()).apply {
+            minValue = 0
+            maxValue = 11
+            displayedValues = arrayOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+            value = calendar.get(java.util.Calendar.MONTH)
+        }
+        
+        val pickerYear = android.widget.NumberPicker(requireContext()).apply {
+            minValue = 2020
+            maxValue = 2030
+            value = calendar.get(java.util.Calendar.YEAR)
+        }
+        
+        layout.addView(pickerMonth)
+        layout.addView(pickerYear)
+        
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Pilih Bulan untuk Dihapus")
+            .setView(layout)
+            .setPositiveButton("Hapus") { _, _ ->
+                confirmMonthPurge(pickerMonth.value, pickerYear.value)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun confirmMonthPurge(month: Int, year: Int) {
+        val monthNames = arrayOf("Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember")
+        val monthName = monthNames[month]
+        
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Hapus Data $monthName $year?")
+            .setMessage("Seluruh riwayat transaksi & pengeluaran pada bulan $monthName $year akan DIHAPUS PERMANEN. Lanjutkan?")
+            .setPositiveButton("Ya, Hapus") { _, _ ->
+                viewModel.purgeSpecificMonth(month, year) {
+                    android.widget.Toast.makeText(requireContext(), "Data $monthName $year telah dibersihkan", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showDateRangePurgePicker() {
+        val builder = com.google.android.material.datepicker.MaterialDatePicker.Builder.dateRangePicker()
+        builder.setTitleText("Pilih Rentang Tanggal")
+        val picker = builder.build()
+        picker.addOnPositiveButtonClickListener { range ->
+            val start = range.first
+            val end = range.second
+            if (start != null && end != null) {
+                // Adjust end to end of day (23:59:59)
+                val cal = java.util.Calendar.getInstance()
+                cal.timeInMillis = end
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+                cal.set(java.util.Calendar.MINUTE, 59)
+                cal.set(java.util.Calendar.SECOND, 59)
+                confirmRangePurge(start, cal.timeInMillis)
+            }
+        }
+        picker.show(childFragmentManager, "PURGE_RANGE_PICKER")
+    }
+
+    private fun confirmRangePurge(start: Long, end: Long) {
+        val sdf = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+        val rangeStr = "${sdf.format(java.util.Date(start))} - ${sdf.format(java.util.Date(end))}"
+        
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Hapus Data Rentang?")
+            .setMessage("Seluruh riwayat transaksi & pengeluaran pada rentang $rangeStr akan DIHAPUS PERMANEN. Lanjutkan?")
+            .setPositiveButton("Ya, Hapus") { _, _ ->
+                viewModel.purgeDataInRange(start, end) {
+                    android.widget.Toast.makeText(requireContext(), "Data rentang $rangeStr telah dibersihkan", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
     private fun checkPermissionAndExportPdf() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             // Android 10+: No permission needed
@@ -129,141 +306,168 @@ class ReportFragment : Fragment() {
         val periodText = binding.tvCurrentDate.text.toString()
         val revenue = viewModel.revenue.value ?: 0.0
         val expenses = viewModel.totalExpenses.value ?: 0.0
+        val salesProfit = viewModel.salesProfit.value ?: 0.0
         val netProfit = viewModel.netProfit.value ?: 0.0
         
-        // Prepare data for PDF
         // Prepare data for PDF
         // Use reportSales which already has details populated in ViewModel
         val sales = viewModel.reportSales.value ?: emptyList()
         
         val nonReporting = listOf("Uang Masuk", "Uang Keluar")
         val manualIncomeList = viewModel.expenses.value?.filter { it.isIncome && it.description !in nonReporting }?.map {
-            val note = it.notes ?: "-"
-            ReportItem(it.description, it.amount, it.dateTimestamp, true, "$note (${it.paymentMethod})")
+            ReportItem(it.description, it.amount, it.dateTimestamp, true, notes = it.notes, profit = it.amount)
         } ?: emptyList()
+        val labaKotor = salesProfit + manualIncomeList.sumOf { it.amount }
         val incomeList = (sales + manualIncomeList).sortedByDescending { it.timestamp }
         
         val expenseList = viewModel.expenses.value?.filter { !it.isIncome && it.description !in nonReporting }?.map {
-            val note = it.notes ?: "-"
-            ReportItem(it.description, it.amount, it.dateTimestamp, false, "$note (${it.paymentMethod})")
+            ReportItem(it.description, it.amount, it.dateTimestamp, false, notes = it.notes)
         }?.sortedByDescending { it.timestamp } ?: emptyList()
 
         val sdf = java.text.SimpleDateFormat("dd/MM, HH:mm", java.util.Locale.getDefault())
+        val dateGroupSdf = java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale("id", "ID"))
+        val monthGroupSdf = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("id", "ID"))
 
-        // Create HTML content for PDF
+        val dailyProfits = (incomeList + expenseList).groupBy { dateGroupSdf.format(java.util.Date(it.timestamp)) }
+            .mapValues { (_, items) ->
+                items.sumOf { if (it.isIncome) it.profit else 0.0 }
+            }
+
+        val timeOnlySdf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+        val fullTimeSdf = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault())
+
+        val dailyTransactionsHtml = (incomeList + expenseList).groupBy { dateGroupSdf.format(java.util.Date(it.timestamp)) }
+            .entries.sortedByDescending { it.value.first().timestamp }.joinToString("") { (dateKey, items) ->
+                val dailyProfit = dailyProfits[dateKey] ?: 0.0
+                val profitColor = if (dailyProfit >= 0) "#2E7D32" else "#C62828"
+                val dailyOmset = items.filter { it.isIncome }.sumOf { it.amount }
+                val dailyExpense = items.filter { !it.isIncome }.sumOf { it.amount }
+                val expenseHtml = if (dailyExpense > 0) " | Pengeluaran: <span style='color:#C62828;'>Rp ${String.format("%,.0f", dailyExpense).replace(",", ".")}</span>" else ""
+                val headerRow = "<tr class='group-row'><td>$dateKey <span style='font-weight:normal; font-size:10px; color:#555; margin-left:8px;'>(Omset Kotor: <span style='color:#2E7D32; font-weight:bold;'>Rp ${String.format("%,.0f", dailyOmset).replace(",", ".")}</span> | Laba Kotor: <span style='color:$profitColor;'>Rp ${String.format("%,.0f", dailyProfit).replace(",", ".")}</span>$expenseHtml)</span></td><td align='right'></td></tr>"
+                val itemRows = items.sortedByDescending { it.timestamp }.joinToString("") { item ->
+                    val noteHtml = if (!item.notes.isNullOrEmpty()) "<br>Note: ${item.notes}" else ""
+                    val detailHtml = if (!item.subDetail.isNullOrEmpty()) " - ${item.subDetail.replace("\n", " | ")}" else ""
+                    val prefix = if (item.isIncome) "+ " else "- "
+                    val color = if (item.isIncome) "#2E7D32" else "#C62828"
+                    "<tr class='detail-row'><td>${item.description}$detailHtml$noteHtml<br><span class='time'>${timeOnlySdf.format(java.util.Date(item.timestamp))}</span></td><td align='right' style='color:$color; font-weight:bold;'>$prefix${String.format("%,.0f", item.amount).replace(",", ".")}</td></tr>"
+                }
+                headerRow + itemRows
+            }
+
+        val expenseByCategoryHtml = expenseList.groupBy { it.description }
+            .entries.sortedByDescending { it.value.sumOf { e -> e.amount } }
+            .joinToString("") { (category, items) ->
+                val total = items.sumOf { it.amount }
+                val headerRow = "<tr class='master-row'><td>$category</td><td align='right'>Rp ${String.format("%,.0f", total).replace(",", ".")}</td></tr>"
+                val itemRows = items.sortedByDescending { it.timestamp }.joinToString("") { item ->
+                    val noteHtml = if (!item.notes.isNullOrEmpty()) " (${item.notes})" else ""
+                    "<tr class='variant-row'><td>&bull; ${fullTimeSdf.format(java.util.Date(item.timestamp))}$noteHtml</td><td align='right'>Rp ${String.format("%,.0f", item.amount).replace(",", ".")}</td></tr>"
+                }
+                headerRow + itemRows
+            }
+
+        val topProductsHtml = viewModel.topProducts.value?.groupBy { it.productName }?.entries
+            ?.sortedByDescending { it.value.sumOf { p -> p.totalQty } }
+            ?.joinToString("") { (productName, variants) ->
+                val masterTotal = variants.sumOf { it.totalQty }
+                val masterRow = "<tr class='master-row'><td>$productName</td><td align='right'>$masterTotal pcs</td></tr>"
+                val variantRows = variants.sortedByDescending { it.totalQty }.joinToString("") { v ->
+                    val vName = if (v.variantName.isEmpty()) "-" else v.variantName
+                    "<tr class='variant-row'><td>&bull; Varian: $vName</td><td align='right'>${v.totalQty} pcs</td></tr>"
+                }
+                masterRow + variantRows
+            } ?: "<tr><td colspan='2'>Tidak ada data penjualan</td></tr>"
+
+        // Create HTML content for PDF (Simplified & Stacked)
         val htmlContent = """
             <html>
             <head><style>
-                body { font-family: Arial, sans-serif; padding: 20px; color: #333; }
-                h1 { color: #212121; text-align: center; margin-bottom: 5px; }
-                .period { text-align: center; color: #666; margin-bottom: 30px; }
+                body { font-family: Arial, sans-serif; padding: 30px; color: #1A1A1A; line-height: 1.4; }
+                .header { text-align: center; margin-bottom: 40px; border-bottom: 3px solid #000; padding-bottom: 10px; }
+                h1 { margin: 0; font-size: 24px; text-transform: uppercase; letter-spacing: 1px; }
+                .period { font-size: 14px; color: #444; margin-top: 5px; }
                 
-                .summary-table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
-                .summary-table td { padding: 15px; border: 1px solid #EEEEEE; }
-                .summary-box { background: #EEEEEE; border-radius: 8px; padding: 10px; }
-                .summary-label { font-size: 12px; color: #666; }
-                .summary-value { font-size: 18px; font-weight: bold; color: #212121; }
-                .net-profit { background: #212121; color: white; }
-                .net-profit { color: #EEEEEE; }
-                .net-profit .summary-value { color: white; }
-
-                .split-container { display: flex; gap: 20px; }
-                .column { flex: 1; }
+                .summary-table { width: 100%; border-collapse: collapse; margin-bottom: 40px; }
+                .summary-box { background: #F8F8F8; padding: 15px; border-radius: 4px; text-align: center; border: 1px solid #EEE; }
+                .summary-label { font-size: 11px; color: #666; text-transform: uppercase; margin-bottom: 5px; }
+                .summary-value { font-size: 18px; font-weight: bold; }
+                .profit-box { background: #222; color: #FFF; border: none; }
                 
-                h3 { border-bottom: 2px solid #EEE; padding-bottom: 5px; margin-top: 20px; }
-                .income-header { color: #212121; border-color: #212121; }
-                .expense-header { color: #C62828; border-color: #C62828; }
-
-                table { width: 100%; border-collapse: collapse; font-size: 12px; }
-                th { text-align: left; padding: 8px; border-bottom: 1px solid #EEE; color: #666; }
-                td { padding: 8px; border-bottom: 1px solid #FAFAFA; }
-                .amount-plus { color: #212121; font-weight: bold; }
-                .amount-minus { color: #C62828; font-weight: bold; }
-                .time { color: #999; font-size: 10px; }
+                table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                th { text-align: left; padding: 10px; border-bottom: 2px solid #000; font-size: 12px; text-transform: uppercase; }
+                td { padding: 8px; border-bottom: 1px solid #EEE; font-size: 12px; }
                 
-                .top-products { margin-top: 30px; padding: 15px; background: #F5F5F5; border-radius: 8px; }
-                .top-products h3 { margin-top: 0; }
+                .section-title { font-size: 16px; font-weight: bold; margin: 30px 0 10px 0; border-left: 5px solid #000; padding-left: 10px; text-transform: uppercase; }
+                .income-title { color: #000; border-color: #000; }
+                .expense-title { color: #000; border-color: #666; }
+                
+                .group-row { background-color: #F9F9F9; font-weight: bold; font-size: 12px; }
+                .detail-row td { color: #555; padding-left: 20px; font-size: 11px; border-bottom: 1px dashed #EEE; }
+                .amount { font-weight: bold; white-space: nowrap; }
+                .time { color: #999; font-size: 10px; font-weight: normal; }
+                
+                .top-products { margin-top: 40px; border: 2px solid #EEE; padding: 15px; border-radius: 4px; }
+                .variant-row td { color: #666; padding-left: 20px; font-style: italic; font-size: 11px; }
+                .master-row { background-color: #F5F5F5; font-weight: bold; }
             </style></head>
             <body>
-                <h1>LAPORAN KEUANGAN</h1>
-                <p class="period">Periode: $periodText</p>
+                <div class="header">
+                    <h1>Laporan Keuangan Gallery Helmet Payakumbuh</h1>
+                    <div class="period">Periode: $periodText</div>
+                </div>
                 
                 <table class="summary-table">
                     <tr>
-                        <td>
+                        <td width="25%">
                             <div class="summary-box">
-                                <div class="summary-label">Uang Masuk (+)</div>
+                                <div class="summary-label">Omset Kotor</div>
                                 <div class="summary-value">Rp ${String.format("%,.0f", revenue + manualIncomeList.sumOf { it.amount }).replace(",", ".")}</div>
                             </div>
                         </td>
-                        <td>
+                        <td width="25%">
                             <div class="summary-box">
-                                <div class="summary-label">Uang Keluar (-)</div>
-                                <div class="summary-value" style="color: #C62828;">Rp ${String.format("%,.0f", expenses).replace(",", ".")}</div>
+                                <div class="summary-label">Pengeluaran</div>
+                                <div class="summary-value">Rp ${String.format("%,.0f", expenses).replace(",", ".")}</div>
                             </div>
                         </td>
-                        <td width="40%">
-                            <div class="summary-box net-profit">
-                                <div class="summary-label">Laba Bersih</div>
+                        <td width="25%">
+                            <div class="summary-box">
+                                <div class="summary-label">Laba Kotor</div>
+                                <div class="summary-value">Rp ${String.format("%,.0f", labaKotor).replace(",", ".")}</div>
+                            </div>
+                        </td>
+                        <td width="25%">
+                            <div class="summary-box profit-box">
+                                <div class="summary-label" style="color:#AAA">Laba Bersih</div>
                                 <div class="summary-value">Rp ${String.format("%,.0f", netProfit).replace(",", ".")}</div>
                             </div>
                         </td>
                     </tr>
                 </table>
 
-                <div class="split-container">
-                    <div class="column">
-                        <h3 class="income-header">Rincian Pemasukan</h3>
-                        <table>
-                            <thead><tr><th>Deskripsi</th><th align="right">Nominal</th></tr></thead>
-                            <tbody>
-                                ${
-                                    // Group Items
-                                    incomeList.groupBy { it.description }.entries.sortedByDescending { it.value.sumOf { i -> i.amount } }
-                                    .joinToString("") { (groupName, items) ->
-                                        val groupTotal = items.sumOf { it.amount }
-                                        val headerRow = "<tr style='background-color: #F5F5F5; font-weight: bold;'><td>$groupName (${items.size})</td><td align='right' class='amount-plus'>+ ${String.format("%,.0f", groupTotal).replace(",", ".")}</td></tr>"
-                                        val itemRows = items.sortedByDescending { it.timestamp }.joinToString("") { item ->
-                                            val detailHtml = if (!item.subDetail.isNullOrEmpty()) "<br><span class='time'>${item.subDetail}</span>" else ""
-                                            "<tr><td style='padding-left: 16px;'>$detailHtml<br><span class='time'>${sdf.format(java.util.Date(item.timestamp))}</span></td><td align='right'>${String.format("%,.0f", item.amount).replace(",", ".")}</td></tr>"
-                                        }
-                                        headerRow + itemRows
-                                    }
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="column">
-                        <h3 class="expense-header">Rincian Pengeluaran</h3>
-                        <table>
-                            <thead><tr><th>Deskripsi</th><th align="right">Nominal</th></tr></thead>
-                            <tbody>
-                                ${
-                                    // Group Items
-                                    expenseList.groupBy { it.description }.entries.sortedByDescending { it.value.sumOf { i -> i.amount } }
-                                    .joinToString("") { (groupName, items) ->
-                                        val groupTotal = items.sumOf { it.amount }
-                                        val headerRow = "<tr style='background-color: #F5F5F5; font-weight: bold;'><td>$groupName (${items.size})</td><td align='right' class='amount-minus'>- ${String.format("%,.0f", groupTotal).replace(",", ".")}</td></tr>"
-                                        val itemRows = items.sortedByDescending { it.timestamp }.joinToString("") { item ->
-                                            val detailHtml = if (!item.subDetail.isNullOrEmpty()) "<br><span class='time'>${item.subDetail}</span>" else ""
-                                            "<tr><td style='padding-left: 16px;'>$detailHtml<br><span class='time'>${sdf.format(java.util.Date(item.timestamp))}</span></td><td align='right'>${String.format("%,.0f", item.amount).replace(",", ".")}</td></tr>"
-                                        }
-                                        headerRow + itemRows
-                                    }
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                <div class="section-title income-title">Riwayat Transaksi Harian</div>
+                <table>
+                    <thead><tr><th>Deskripsi / Waktu</th><th align="right">Nominal</th></tr></thead>
+                    <tbody>
+                        $dailyTransactionsHtml
+                    </tbody>
+                </table>
+
+                <div class="section-title expense-title">Ringkasan Pengeluaran Per Kategori</div>
+                <table>
+                    <thead><tr><th>Kategori</th><th align="right">Total</th></tr></thead>
+                    <tbody>
+                        $expenseByCategoryHtml
+                    </tbody>
+                </table>
+
 
                 <div class="top-products">
-                    <h3>Produk Terlaris</h3>
+                    <div class="section-title" style="margin:0 0 10px 0; border:none; padding:0;">Akumulasi Produk Terjual</div>
                     <table>
-                        <thead><tr><th>Produk</th><th align="right">Terjual</th></tr></thead>
+                        <thead><tr><th>Nama Produk / Varian</th><th align="right">Total Terjual</th></tr></thead>
                         <tbody>
-                            ${viewModel.topProducts.value?.take(5)?.joinToString("") { 
-                                "<tr><td>${it.productName}</td><td align='right'>${it.totalQty} pcs</td></tr>"
-                            } ?: "<tr><td colspan='2'>Belum ada data</td></tr>"}
+                            $topProductsHtml
                         </tbody>
                     </table>
                 </div>
@@ -271,8 +475,12 @@ class ReportFragment : Fragment() {
             </html>
         """.trimIndent()
         
+        // Show immediate feedback to user
+        android.widget.Toast.makeText(requireContext(), "Menyiapkan cetak laporan...", android.widget.Toast.LENGTH_SHORT).show()
+
         // Use WebView to print HTML as PDF
         val webView = android.webkit.WebView(requireContext())
+        printWebView = webView // Keep a strong reference to prevent GC during printing
         webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
         
         webView.setWebViewClient(object : android.webkit.WebViewClient() {
@@ -299,8 +507,11 @@ class ReportFragment : Fragment() {
         viewModel.totalExpenses.observe(viewLifecycleOwner) { exp ->
             binding.tvTotalExpense.text = String.format("Rp %,.0f", exp).replace(",", ".")
         }
-        viewModel.netProfit.observe(viewLifecycleOwner) { net ->
-            binding.tvNetProfit.text = String.format("Rp %,.0f", net).replace(",", ".")
+        viewModel.transactionCount.observe(viewLifecycleOwner) { count ->
+            binding.tvTransactionCount.text = "$count Transaksi"
+        }
+        viewModel.totalItemsSold.observe(viewLifecycleOwner) { count ->
+            binding.tvTotalItemsSold.text = "$count Pcs"
         }
         viewModel.topProducts.observe(viewLifecycleOwner) { list ->
             topProductAdapter.submitList(list)
@@ -327,8 +538,7 @@ class ReportFragment : Fragment() {
 
         val nonReporting = listOf("Uang Masuk", "Uang Keluar")
         val manualIncome = viewModel.expenses.value?.filter { it.isIncome && it.description !in nonReporting }?.map {
-            val note = it.notes ?: "-"
-            ReportItem(it.description, it.amount, it.dateTimestamp, true, "$note (${it.paymentMethod})")
+            ReportItem(it.description, it.amount, it.dateTimestamp, true, notes = it.notes, profit = it.amount)
         } ?: emptyList()
 
         incomeAdapter.submitList((sales + manualIncome).sortedByDescending { it.timestamp })
@@ -341,8 +551,7 @@ class ReportFragment : Fragment() {
     private fun updateExpenseAdapter() {
         val nonReporting = listOf("Uang Masuk", "Uang Keluar")
         val expenses = viewModel.expenses.value?.filter { !it.isIncome && it.description !in nonReporting }?.map {
-            val note = it.notes ?: "-"
-            ReportItem(it.description, it.amount, it.dateTimestamp, false, "$note (${it.paymentMethod})")
+            ReportItem(it.description, it.amount, it.dateTimestamp, false, notes = it.notes)
         } ?: emptyList()
 
         expenseAdapter.submitList(expenses.sortedByDescending { it.timestamp })
@@ -374,6 +583,8 @@ class ReportFragment : Fragment() {
                         val year = cal.get(Calendar.YEAR)
                         currentFilterDate = null
                         currentFilterMode = "Bulanan"
+                        currentFilterMonth = month
+                        currentFilterYear = year
                         updatePeriodDisplay(cal.timeInMillis, mode = "Bulanan")
                         viewModel.loadExpenses(month = month, year = year)
                         viewModel.loadHistory(month = month, year = year)
@@ -428,6 +639,8 @@ class ReportFragment : Fragment() {
                 
                 currentFilterDate = null
                 currentFilterMode = "Bulanan"
+                currentFilterMonth = month
+                currentFilterYear = year
                 updatePeriodDisplay(cal.timeInMillis, mode = "Bulanan")
                 viewModel.loadExpenses(month = month, year = year)
                 viewModel.loadHistory(month = month, year = year)
@@ -474,7 +687,7 @@ class ReportFragment : Fragment() {
             com.example.helmfaras.R.id.btn_close
         )
         
-        val adapter = com.example.helmfaras.ui.adapter.HistoryAdapter { }
+        val adapter = com.example.helmfaras.ui.adapter.HistoryAdapter(onItemClick = { })
         rvTransactions.layoutManager = LinearLayoutManager(requireContext())
         rvTransactions.adapter = adapter
         
@@ -526,6 +739,82 @@ class ReportFragment : Fragment() {
         }
         
         dialog.show()
+    }
+
+    private fun showProductTransactionsDialog(productName: String) {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(
+            com.example.helmfaras.R.layout.dialog_omset_detail, null
+        )
+        
+        val tvTitle = dialogView.findViewById<android.widget.TextView>(com.example.helmfaras.R.id.tv_dialog_title)
+        tvTitle?.text = "Nota: $productName"
+
+        val rvTransactions = dialogView.findViewById<androidx.recyclerview.widget.RecyclerView>(
+            com.example.helmfaras.R.id.rv_transactions
+        )
+        val btnClose = dialogView.findViewById<android.widget.Button>(
+            com.example.helmfaras.R.id.btn_close
+        )
+        
+        val adapter = com.example.helmfaras.ui.adapter.HistoryAdapter(showTotalAmount = false, onItemClick = { })
+        rvTransactions.layoutManager = LinearLayoutManager(requireContext())
+        rvTransactions.adapter = adapter
+        
+        viewModel.productHistory.observe(viewLifecycleOwner) { transactions ->
+            adapter.submitList(transactions)
+        }
+        
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setView(dialogView)
+            .create()
+        
+        btnClose.setOnClickListener {
+            dialog.dismiss()
+        }
+        
+        dialog.show()
+    }
+
+    private fun getCurrentFilterRange(): Pair<Long, Long> {
+        val cal = Calendar.getInstance()
+        val start: Long
+        val end: Long
+
+        when (currentFilterMode) {
+            "Semua Waktu" -> {
+                start = 0L
+                end = Long.MAX_VALUE
+            }
+            "Bulanan" -> {
+                if (currentFilterMonth != -1 && currentFilterYear != -1) {
+                    cal.set(currentFilterYear, currentFilterMonth, 1, 0, 0, 0)
+                } else {
+                    cal.timeInMillis = System.currentTimeMillis()
+                    cal.set(Calendar.DAY_OF_MONTH, 1)
+                }
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                start = cal.timeInMillis
+                cal.add(Calendar.MONTH, 1)
+                end = cal.timeInMillis - 1
+            }
+            else -> { // Harian or Tanggal Khusus
+                cal.timeInMillis = currentFilterDate ?: System.currentTimeMillis()
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                start = cal.timeInMillis
+                cal.set(Calendar.HOUR_OF_DAY, 23)
+                cal.set(Calendar.MINUTE, 59)
+                cal.set(Calendar.SECOND, 59)
+                cal.set(Calendar.MILLISECOND, 999)
+                end = cal.timeInMillis
+            }
+        }
+        return Pair(start, end)
     }
 
     private fun updatePeriodDisplay(timestamp: Long, mode: String = "Harian") {

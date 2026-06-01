@@ -1,5 +1,6 @@
 package com.example.helmfaras.ui.adapter
 
+import com.example.helmfaras.utils.CurrencyUtils
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.EditText
@@ -40,7 +41,7 @@ class CartEditableAdapter(
             
             // Display effective price (custom or original)
             val effectivePrice = item.getEffectivePrice()
-            val priceText = String.format("Rp %,.0f", effectivePrice).replace(",", ".")
+            val priceText = CurrencyUtils.formatRp(effectivePrice)
             binding.tvCartItemPrice.text = priceText
             
             // Show indicator if custom price is set
@@ -71,7 +72,8 @@ class CartEditableAdapter(
             val etNewPrice = dialogView.findViewById<EditText>(R.id.et_new_price)
             
             // Set current price as hint
-            etNewPrice.hint = String.format("%.0f", item.getEffectivePrice())
+            etNewPrice.hint = CurrencyUtils.formatIndonesian(item.getEffectivePrice())
+            CurrencyUtils.setupCurrencyFormat(etNewPrice)
             
             val dialog = AlertDialog.Builder(context)
                 .setView(dialogView)
@@ -82,7 +84,7 @@ class CartEditableAdapter(
             }
             
             dialogView.findViewById<android.widget.Button>(R.id.btn_confirm).setOnClickListener {
-                val newPriceStr = etNewPrice.text.toString().trim()
+                val newPriceStr = CurrencyUtils.cleanNumberString(etNewPrice.text.toString())
                 val newPrice = newPriceStr.toDoubleOrNull()
                 
                 if (newPrice == null || newPrice <= 0) {

@@ -1,5 +1,6 @@
 package com.example.helmfaras.ui
 
+import com.example.helmfaras.utils.CurrencyUtils
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -13,6 +14,7 @@ import com.example.helmfaras.R
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import android.util.TypedValue
 
 
 class PosFragment : Fragment() {
@@ -42,6 +44,16 @@ class PosFragment : Fragment() {
             val factory = HelmViewModelFactory(repository)
             val viewModel = androidx.lifecycle.ViewModelProvider(this, factory)[MainViewModel::class.java]
             
+            val btnAddTempItem = view.findViewById<View>(R.id.btn_add_temp_item)
+            btnAddTempItem?.setOnClickListener {
+                showAddTempItemDialog(viewModel)
+            }
+            
+            val btnSearchProducts = view.findViewById<View>(R.id.btn_search_products)
+            btnSearchProducts?.setOnClickListener {
+                showSearchProductsDialog(viewModel)
+            }
+            
             // Setup Brand Filter ChipGroup
             val cgBrandFilter = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.cg_brand_filter)
             
@@ -65,6 +77,13 @@ class PosFragment : Fragment() {
                     chip.setChipBackgroundColorResource(android.R.color.black)
                     chip.setTextColor(android.graphics.Color.WHITE)
                     chip.chipStrokeWidth = 0f
+                    
+                    // Larger Text and size
+                    chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    chip.chipMinHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics)
+                    chip.chipStartPadding = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 12f, resources.displayMetrics)
+                    chip.chipEndPadding = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 12f, resources.displayMetrics)
+                    
                     // chip.setChipStrokeColorResource(android.R.color.border_color)
                     
                     // Checked State Logic manual if needed, or use style
@@ -150,9 +169,27 @@ class PosFragment : Fragment() {
                 }
             }
 
+            val btnEditCartTotal = view.findViewById<View>(R.id.btn_edit_cart_total)
+            btnEditCartTotal?.setOnClickListener {
+                if ((viewModel.cartItems.value?.size ?: 0) > 0) {
+                    showEditCartTotalDialog(viewModel)
+                } else {
+                    android.widget.Toast.makeText(requireContext(), "Keranjang Kosong", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+
             // Date Selection logic
             val btnChangeDate = view.findViewById<View>(R.id.btn_change_pos_date)
             val tvPosDate = view.findViewById<TextView>(R.id.tv_pos_date)
+            val btnPrinterSettings = view.findViewById<View>(R.id.btn_printer_settings)
+
+            btnPrinterSettings?.setOnClickListener {
+                if (com.example.helmfaras.utils.BluetoothPrintHelper.isPermissionGranted(requireContext())) {
+                    com.example.helmfaras.utils.PrintHelper.openPrinterSettings(requireContext())
+                } else {
+                    requestBluetoothPermissions()
+                }
+            }
             
             btnChangeDate.setOnClickListener {
                 val calendar = java.util.Calendar.getInstance()
@@ -210,6 +247,33 @@ class PosFragment : Fragment() {
         }
     }
 
+    private fun requestBluetoothPermissions() {
+        val permissions = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            arrayOf(
+                android.Manifest.permission.BLUETOOTH_SCAN,
+                android.Manifest.permission.BLUETOOTH_CONNECT
+            )
+        } else {
+            arrayOf(
+                android.Manifest.permission.BLUETOOTH,
+                android.Manifest.permission.BLUETOOTH_ADMIN,
+                android.Manifest.permission.ACCESS_FINE_LOCATION
+            )
+        }
+        requestPermissions(permissions, 101)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) {
+            if (grantResults.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+                com.example.helmfaras.utils.PrintHelper.openPrinterSettings(requireContext())
+            } else {
+                android.widget.Toast.makeText(requireContext(), "Izin Bluetooth diperlukan untuk menyambung ke printer", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
 
     private fun showPaymentMethodDialog(viewModel: MainViewModel) {
         val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_payment_method, null)
@@ -218,6 +282,67 @@ class PosFragment : Fragment() {
         val btnCancel = dialogView.findViewById<View>(R.id.btn_dialog_cancel_payment)
         val btnDp = dialogView.findViewById<View>(R.id.btn_payment_dp)
 
+        // Cashier selection cards binding
+        val cardAdmin = dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_cashier_admin)
+        val cardIntan = dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_cashier_intan)
+        val cardAzizah = dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_cashier_azizah)
+        val tvAdmin = dialogView.findViewById<TextView>(R.id.tv_cashier_admin)
+        val tvIntan = dialogView.findViewById<TextView>(R.id.tv_cashier_intan)
+        val tvAzizah = dialogView.findViewById<TextView>(R.id.tv_cashier_azizah)
+
+        var selectedCashier = "Admin"
+        val density = resources.displayMetrics.density
+        val activeWidth = (2 * density).toInt()
+        val inactiveWidth = (1 * density).toInt()
+
+        val updateCashierUI = {
+            // Reset all to default unselected state
+            cardAdmin.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0E0E0")))
+            cardAdmin.strokeWidth = inactiveWidth
+            tvAdmin.setTextColor(android.graphics.Color.parseColor("#757575"))
+
+            cardIntan.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0E0E0")))
+            cardIntan.strokeWidth = inactiveWidth
+            tvIntan.setTextColor(android.graphics.Color.parseColor("#757575"))
+
+            cardAzizah.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0E0E0")))
+            cardAzizah.strokeWidth = inactiveWidth
+            tvAzizah.setTextColor(android.graphics.Color.parseColor("#757575"))
+
+            // Set active selection styling
+            when (selectedCashier) {
+                "Admin" -> {
+                    cardAdmin.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#212121")))
+                    cardAdmin.strokeWidth = activeWidth
+                    tvAdmin.setTextColor(android.graphics.Color.parseColor("#212121"))
+                }
+                "Intan" -> {
+                    cardIntan.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#212121")))
+                    cardIntan.strokeWidth = activeWidth
+                    tvIntan.setTextColor(android.graphics.Color.parseColor("#212121"))
+                }
+                "Azizah" -> {
+                    cardAzizah.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#212121")))
+                    cardAzizah.strokeWidth = activeWidth
+                    tvAzizah.setTextColor(android.graphics.Color.parseColor("#212121"))
+                }
+            }
+        }
+
+        // Set click listeners for cashiers
+        cardAdmin.setOnClickListener {
+            selectedCashier = "Admin"
+            updateCashierUI()
+        }
+        cardIntan.setOnClickListener {
+            selectedCashier = "Intan"
+            updateCashierUI()
+        }
+        cardAzizah.setOnClickListener {
+            selectedCashier = "Azizah"
+            updateCashierUI()
+        }
+
         val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
             .setView(dialogView)
         val dialog = builder.create()
@@ -225,23 +350,23 @@ class PosFragment : Fragment() {
 
         btnCash.setOnClickListener {
             dialog.dismiss()
-            showConfirmationDialog(viewModel, "Cash")
+            showConfirmationDialog(viewModel, "Cash", selectedCashier)
         }
 
         btnQris.setOnClickListener {
             dialog.dismiss()
-            showConfirmationDialog(viewModel, "QRIS")
+            showConfirmationDialog(viewModel, "QRIS", selectedCashier)
         }
 
         val btnMix = dialogView.findViewById<View>(R.id.btn_payment_mix)
         btnMix.setOnClickListener {
             dialog.dismiss()
-            showMixPaymentDialog(viewModel)
+            showMixPaymentDialog(viewModel, selectedCashier)
         }
 
         btnDp.setOnClickListener {
             dialog.dismiss()
-            showDpPaymentDialog(viewModel)
+            showDpPaymentDialog(viewModel, selectedCashier)
         }
 
         btnCancel.setOnClickListener { dialog.dismiss() }
@@ -249,7 +374,7 @@ class PosFragment : Fragment() {
         dialog.show()
     }
 
-    private fun showDpPaymentDialog(viewModel: MainViewModel) {
+    private fun showDpPaymentDialog(viewModel: MainViewModel, cashierName: String) {
         val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_dp_payment, null)
         val tvTotalInfo = dialogView.findViewById<android.widget.TextView>(R.id.tv_dp_total_info)
         val etDpAmount = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_dp_amount)
@@ -257,6 +382,28 @@ class PosFragment : Fragment() {
         val rgMethod = dialogView.findViewById<android.widget.RadioGroup>(R.id.rg_dp_payment_method)
         val btnCancel = dialogView.findViewById<View>(R.id.btn_dp_cancel)
         val btnConfirm = dialogView.findViewById<android.widget.Button>(R.id.btn_dp_confirm)
+        val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_dp_notes)
+        
+        // Shortcut Buttons Logic
+        val btnMinus10k = dialogView.findViewById<android.view.View>(R.id.btn_dp_minus_10k)
+        val btnMinus5k = dialogView.findViewById<android.view.View>(R.id.btn_dp_minus_5k)
+        val btnPlus5k = dialogView.findViewById<android.view.View>(R.id.btn_dp_plus_5k)
+        val btnPlus10k = dialogView.findViewById<android.view.View>(R.id.btn_dp_plus_10k_alt)
+
+        val adjustDp = { offset: Double ->
+            val currentStr = CurrencyUtils.cleanNumberString(etDpAmount.text.toString())
+            val current = currentStr.toDoubleOrNull() ?: 0.0
+            val newVal = Math.max(0.0, current + offset)
+            etDpAmount.setText(CurrencyUtils.formatIndonesian(newVal))
+            etDpAmount.setSelection(etDpAmount.text?.length ?: 0)
+        }
+        
+        CurrencyUtils.setupCurrencyFormat(etDpAmount)
+
+        btnMinus10k.setOnClickListener { adjustDp(-10000.0) }
+        btnMinus5k.setOnClickListener { adjustDp(-5000.0) }
+        btnPlus5k.setOnClickListener { adjustDp(5000.0) }
+        btnPlus10k.setOnClickListener { adjustDp(10000.0) }
 
         val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
             .setView(dialogView)
@@ -275,7 +422,8 @@ class PosFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
-                val dp = etDpAmount.text.toString().toDoubleOrNull() ?: 0.0
+                val dpStr = CurrencyUtils.cleanNumberString(etDpAmount.text.toString())
+                val dp = dpStr.toDoubleOrNull() ?: 0.0
                 val sisa = totalBill - dp
                 if (sisa < 0) {
                     tvRemaining.text = "⚠️ DP melebihi total tagihan!"
@@ -294,7 +442,8 @@ class PosFragment : Fragment() {
         btnCancel.setOnClickListener { dialog.dismiss() }
 
         btnConfirm.setOnClickListener {
-            val dp = etDpAmount.text.toString().toDoubleOrNull() ?: 0.0
+            val dpStr = CurrencyUtils.cleanNumberString(etDpAmount.text.toString())
+            val dp = dpStr.toDoubleOrNull() ?: 0.0
             if (dp <= 0 || dp > totalBill) {
                 android.widget.Toast.makeText(requireContext(), "Jumlah DP tidak valid", android.widget.Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -305,7 +454,8 @@ class PosFragment : Fragment() {
 
             if (!isManualDate) selectedTransactionDate = System.currentTimeMillis()
 
-            viewModel.checkoutPaymentDp(dp, paymentMethod, selectedTransactionDate) { header, items ->
+            val notes = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+            viewModel.checkoutPaymentDp(dp, paymentMethod, selectedTransactionDate, notes, cashierName = cashierName) { header, items ->
                 activity?.runOnUiThread {
                     com.example.helmfaras.utils.PrintHelper.showPrintPreview(requireContext(), header, items)
                 }
@@ -325,10 +475,11 @@ class PosFragment : Fragment() {
         etDpAmount.requestFocus()
     }
 
-    private fun showConfirmationDialog(viewModel: MainViewModel, paymentMethod: String) {
+    private fun showConfirmationDialog(viewModel: MainViewModel, paymentMethod: String, cashierName: String) {
          val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_checkout_confirmation, null)
          val btnCancel = dialogView.findViewById<View>(R.id.btn_dialog_cancel)
          val btnConfirm = dialogView.findViewById<View>(R.id.btn_dialog_confirm)
+         val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_checkout_notes)
 
          val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
             .setView(dialogView)
@@ -343,7 +494,8 @@ class PosFragment : Fragment() {
                 selectedTransactionDate = System.currentTimeMillis()
             }
              
-            viewModel.checkoutPayment(paymentMethod, dateTimestamp = selectedTransactionDate) { header, items ->
+            val notes = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+            viewModel.checkoutPayment(paymentMethod, dateTimestamp = selectedTransactionDate, notes = notes, cashierName = cashierName) { header, items ->
                 activity?.runOnUiThread {
                     com.example.helmfaras.utils.PrintHelper.showPrintPreview(requireContext(), header, items)
                 }
@@ -361,7 +513,7 @@ class PosFragment : Fragment() {
          dialog.show()
     }
 
-    private fun showMixPaymentDialog(viewModel: MainViewModel) {
+    private fun showMixPaymentDialog(viewModel: MainViewModel, cashierName: String) {
         val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_mix_payment, null)
         val tvTotal = dialogView.findViewById<TextView>(R.id.tv_total_bill)
         val etCash = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_mix_cash)
@@ -369,6 +521,30 @@ class PosFragment : Fragment() {
         val tvRemaining = dialogView.findViewById<TextView>(R.id.tv_mix_remaining)
         val btnCancel = dialogView.findViewById<View>(R.id.btn_cancel_mix)
         val btnPay = dialogView.findViewById<View>(R.id.btn_confirm_mix)
+        val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_mix_notes)
+
+        // Shortcut Buttons Logic
+        val btnMinus10k = dialogView.findViewById<android.view.View>(R.id.btn_mix_minus_10k)
+        val btnMinus5k = dialogView.findViewById<android.view.View>(R.id.btn_mix_minus_5k)
+        val btnPlus5k = dialogView.findViewById<android.view.View>(R.id.btn_mix_plus_5k)
+        val btnPlus10k = dialogView.findViewById<android.view.View>(R.id.btn_mix_plus_10k_alt)
+
+        val adjustCash = { offset: Double ->
+            val currentStr = CurrencyUtils.cleanNumberString(etCash.text.toString())
+            val current = currentStr.toDoubleOrNull() ?: 0.0
+            val newVal = Math.max(0.0, current + offset)
+            etCash.setText(CurrencyUtils.formatIndonesian(newVal))
+            etCash.setSelection(etCash.text?.length ?: 0)
+        }
+        
+        CurrencyUtils.setupCurrencyFormat(etCash)
+        CurrencyUtils.setupCurrencyFormat(etQris)
+        
+
+        btnMinus10k.setOnClickListener { adjustCash(-10000.0) }
+        btnMinus5k.setOnClickListener { adjustCash(-5000.0) }
+        btnPlus5k.setOnClickListener { adjustCash(5000.0) }
+        btnPlus10k.setOnClickListener { adjustCash(10000.0) }
 
         val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
             .setView(dialogView)
@@ -384,8 +560,10 @@ class PosFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
-                val cash = etCash.text.toString().toDoubleOrNull() ?: 0.0
-                val qris = etQris.text.toString().toDoubleOrNull() ?: 0.0
+                val cashStr = CurrencyUtils.cleanNumberString(etCash.text.toString())
+                val qrisStr = CurrencyUtils.cleanNumberString(etQris.text.toString())
+                val cash = cashStr.toDoubleOrNull() ?: 0.0
+                val qris = qrisStr.toDoubleOrNull() ?: 0.0
                 val totalInput = cash + qris
                 val remaining = totalBill - totalInput
                 
@@ -418,8 +596,10 @@ class PosFragment : Fragment() {
         btnCancel.setOnClickListener { dialog.dismiss() }
         
         btnPay.setOnClickListener {
-            val cash = etCash.text.toString().toDoubleOrNull() ?: 0.0
-            val qris = etQris.text.toString().toDoubleOrNull() ?: 0.0
+            val cashStr = CurrencyUtils.cleanNumberString(etCash.text.toString())
+            val qrisStr = CurrencyUtils.cleanNumberString(etQris.text.toString())
+            val cash = cashStr.toDoubleOrNull() ?: 0.0
+            val qris = qrisStr.toDoubleOrNull() ?: 0.0
             
             // Check if exact match or simple overpayment allowed?
             // Usually mix payment expects exact distribution, but cash can have change.
@@ -434,7 +614,8 @@ class PosFragment : Fragment() {
                 selectedTransactionDate = System.currentTimeMillis()
             }
             
-            viewModel.checkoutPayment("Mix", cash, qris, dateTimestamp = selectedTransactionDate) { header, items ->
+            val notes = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+            viewModel.checkoutPayment("Mix", cash, qris, dateTimestamp = selectedTransactionDate, notes = notes, cashierName = cashierName) { header, items ->
                 activity?.runOnUiThread {
                     com.example.helmfaras.utils.PrintHelper.showPrintPreview(requireContext(), header, items)
                 }
@@ -742,7 +923,11 @@ class PosFragment : Fragment() {
 
     private fun showEditCartPriceDialog(item: MainViewModel.CartItem, viewModel: MainViewModel) {
         val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_edit_price, null)
+        val tvTitle = dialogView.findViewById<TextView>(R.id.tv_dialog_title)
+        val tilPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.til_edit_price_dialog)
         val etPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_edit_price_dialog)
+        val tilTotalPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.til_edit_total_price)
+        val etTotalPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_edit_total_price_dialog)
         val btnSave = dialogView.findViewById<View>(R.id.btn_save_edit_price)
         val btnCancel = dialogView.findViewById<View>(R.id.btn_cancel_edit_price)
         val tvOriginalPrice = dialogView.findViewById<TextView>(R.id.tv_original_price_info)
@@ -752,12 +937,77 @@ class PosFragment : Fragment() {
         val dialog = builder.create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        tvOriginalPrice.text = "Harga Normal: Rp ${String.format("%,.0f", item.variant.price).replace(",", ".")}"
-        etPrice.setText(String.format("%.0f", item.getEffectivePrice()))
+        tvTitle?.text = "Ubah Harga Item"
+        tilPrice?.hint = "Harga Satuan"
+        tilTotalPrice?.visibility = View.VISIBLE
+
+        val unitPrice = item.getEffectivePrice()
+        val qty = item.qty
+        val totalPrice = unitPrice * qty
+
+        tvOriginalPrice.text = "Harga Normal: Rp ${CurrencyUtils.formatIndonesian(item.variant.price)} | Jumlah: $qty"
+        
+        CurrencyUtils.setupCurrencyFormat(etPrice)
+        CurrencyUtils.setupCurrencyFormat(etTotalPrice)
+        
+        etPrice.setText(CurrencyUtils.formatIndonesian(unitPrice))
+        etTotalPrice.setText(CurrencyUtils.formatIndonesian(totalPrice))
         etPrice.requestFocus()
 
+        // Two-way sync with isUpdating flag to prevent loops
+        var isUpdating = false
+        etPrice.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (!isUpdating) {
+                    isUpdating = true
+                    val unitPriceStr = CurrencyUtils.cleanNumberString(s.toString())
+                    val unitVal = unitPriceStr.toDoubleOrNull() ?: 0.0
+                    val totalVal = unitVal * qty
+                    etTotalPrice.setText(CurrencyUtils.formatIndonesian(totalVal))
+                    isUpdating = false
+                }
+            }
+        })
+
+        etTotalPrice.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (!isUpdating) {
+                    isUpdating = true
+                    val totalPriceStr = CurrencyUtils.cleanNumberString(s.toString())
+                    val totalVal = totalPriceStr.toDoubleOrNull() ?: 0.0
+                    val unitVal = totalVal / qty
+                    etPrice.setText(CurrencyUtils.formatIndonesian(unitVal))
+                    isUpdating = false
+                }
+            }
+        })
+
+        // Shortcut Buttons Logic (adjusts Unit Price)
+        val btnMinus10k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_minus_10k)
+        val btnMinus5k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_minus_5k)
+        val btnPlus5k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_plus_5k)
+        val btnPlus10k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_plus_10k_alt)
+
+        val adjustPrice = { offset: Double ->
+            val currentStr = CurrencyUtils.cleanNumberString(etPrice.text.toString())
+            val current = currentStr.toDoubleOrNull() ?: 0.0
+            val newVal = Math.max(0.0, current + offset)
+            etPrice.setText(CurrencyUtils.formatIndonesian(newVal))
+            etPrice.setSelection(etPrice.text?.length ?: 0)
+        }
+
+        btnMinus10k.setOnClickListener { adjustPrice(-10000.0) }
+        btnMinus5k.setOnClickListener { adjustPrice(-5000.0) }
+        btnPlus5k.setOnClickListener { adjustPrice(5000.0) }
+        btnPlus10k.setOnClickListener { adjustPrice(10000.0) }
+
         btnSave.setOnClickListener {
-            val newPrice = etPrice.text.toString().toDoubleOrNull()
+            val newPriceStr = CurrencyUtils.cleanNumberString(etPrice.text.toString())
+            val newPrice = newPriceStr.toDoubleOrNull()
             if (newPrice != null) {
                 viewModel.updateCartItemPrice(item, newPrice)
                 dialog.dismiss()
@@ -770,14 +1020,129 @@ class PosFragment : Fragment() {
         dialog.show()
     }
 
+    private fun showEditCartTotalDialog(viewModel: MainViewModel) {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_edit_price, null)
+        val tvTitle = dialogView.findViewById<TextView>(R.id.tv_dialog_title)
+        val tilPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.til_edit_price_dialog)
+        val etPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_edit_price_dialog)
+        val tilTotalPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.til_edit_total_price)
+        val btnSave = dialogView.findViewById<View>(R.id.btn_save_edit_price)
+        val btnCancel = dialogView.findViewById<View>(R.id.btn_cancel_edit_price)
+        val tvOriginalPrice = dialogView.findViewById<TextView>(R.id.tv_original_price_info)
+
+        val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setView(dialogView)
+        val dialog = builder.create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        tvTitle?.text = "Ubah Total Belanja"
+        tilPrice?.hint = "Total Baru"
+        tilTotalPrice?.visibility = View.GONE
+
+        val normalTotal = viewModel.cartItems.value?.sumOf { it.getEffectivePrice() * it.qty } ?: 0.0
+        val currentTotal = viewModel.totalPrice.value ?: 0.0
+
+        tvOriginalPrice.text = "Total Normal: Rp ${CurrencyUtils.formatIndonesian(normalTotal)}"
+        
+        CurrencyUtils.setupCurrencyFormat(etPrice)
+        etPrice.setText(CurrencyUtils.formatIndonesian(currentTotal))
+        etPrice.requestFocus()
+
+        // Shortcut Buttons Logic (adjusts Total Price)
+        val btnMinus10k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_minus_10k)
+        val btnMinus5k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_minus_5k)
+        val btnPlus5k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_plus_5k)
+        val btnPlus10k = dialogView.findViewById<android.view.View>(R.id.btn_edit_price_plus_10k_alt)
+
+        val adjustPrice = { offset: Double ->
+            val currentStr = CurrencyUtils.cleanNumberString(etPrice.text.toString())
+            val current = currentStr.toDoubleOrNull() ?: 0.0
+            val newVal = Math.max(0.0, current + offset)
+            etPrice.setText(CurrencyUtils.formatIndonesian(newVal))
+            etPrice.setSelection(etPrice.text?.length ?: 0)
+        }
+
+        btnMinus10k.setOnClickListener { adjustPrice(-10000.0) }
+        btnMinus5k.setOnClickListener { adjustPrice(-5000.0) }
+        btnPlus5k.setOnClickListener { adjustPrice(5000.0) }
+        btnPlus10k.setOnClickListener { adjustPrice(10000.0) }
+
+        btnSave.setOnClickListener {
+            val newTotalStr = CurrencyUtils.cleanNumberString(etPrice.text.toString())
+            val newTotal = newTotalStr.toDoubleOrNull()
+            if (newTotal != null) {
+                viewModel.setCustomTotalPrice(newTotal)
+                dialog.dismiss()
+            } else {
+                android.widget.Toast.makeText(requireContext(), "Total tidak valid", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun showAddTempItemDialog(viewModel: MainViewModel) {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_add_temp_item, null)
+        val etName = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_temp_item_name)
+        val etPrice = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_temp_item_price)
+        val etCost = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_temp_item_cost)
+        val btnSave = dialogView.findViewById<View>(R.id.btn_save_temp_item)
+        val btnCancel = dialogView.findViewById<View>(R.id.btn_cancel_temp_item)
+
+        val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setView(dialogView)
+        val dialog = builder.create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        CurrencyUtils.setupCurrencyFormat(etPrice)
+        CurrencyUtils.setupCurrencyFormat(etCost)
+
+        btnSave.setOnClickListener {
+            val name = etName.text.toString().trim()
+            val priceStr = CurrencyUtils.cleanNumberString(etPrice.text.toString())
+            val costStr = CurrencyUtils.cleanNumberString(etCost.text.toString())
+            val price = priceStr.toDoubleOrNull() ?: 0.0
+            val cost = costStr.toDoubleOrNull() ?: 0.0
+
+            if (name.isEmpty()) {
+                android.widget.Toast.makeText(requireContext(), "Nama produk tidak boleh kosong", android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            if (price <= 0) {
+                android.widget.Toast.makeText(requireContext(), "Harga tidak valid", android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            // Create a dummy variant for the temporary item
+            val tempVariant = com.example.helmfaras.data.local.entity.ProductVariant(
+                id = -(System.currentTimeMillis() % 1000000).toInt() - 1,
+                masterId = 0,
+                color = "",
+                size = "",
+                price = price,
+                costPrice = cost,
+                stock = 1
+            )
+
+            viewModel.addToCart(tempVariant, name)
+            android.widget.Toast.makeText(requireContext(), "$name ditambahkan", android.widget.Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
     // Adapter for Variant Edit List (Copied from PosActivity)
-    class EditVariantAdapter(
+    inner class EditVariantAdapter(
         private val items: MutableList<com.example.helmfaras.data.local.entity.ProductVariant>,
         private val onSave: (com.example.helmfaras.data.local.entity.ProductVariant, Double, Double, Int) -> Unit,
         private val onDelete: (com.example.helmfaras.data.local.entity.ProductVariant) -> Unit
     ) : RecyclerView.Adapter<EditVariantAdapter.ViewHolder>() {
         
-        class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             val tvName: TextView = view.findViewById(R.id.tv_variant_name)
             val etStock: com.google.android.material.textfield.TextInputEditText = view.findViewById(R.id.et_stock)
             val etCost: com.google.android.material.textfield.TextInputEditText = view.findViewById(R.id.et_cost)
@@ -803,13 +1168,19 @@ class PosFragment : Fragment() {
             
             // Populate fields
             holder.etStock.setText(item.stock.toString())
-            holder.etCost.setText(String.format("%.0f", item.costPrice))
-            holder.etPrice.setText(String.format("%.0f", item.price))
+            holder.etCost.setText(CurrencyUtils.formatIndonesian(item.costPrice))
+            holder.etPrice.setText(CurrencyUtils.formatIndonesian(item.price))
+            
+            CurrencyUtils.setupCurrencyFormat(holder.etCost)
+            CurrencyUtils.setupCurrencyFormat(holder.etPrice)
             
             holder.btnSave.setOnClickListener {
                  val stock = holder.etStock.text.toString().toIntOrNull() ?: item.stock
-                 val cost = holder.etCost.text.toString().toDoubleOrNull() ?: item.costPrice
-                 val price = holder.etPrice.text.toString().toDoubleOrNull() ?: item.price
+                 val costStr = CurrencyUtils.cleanNumberString(holder.etCost.text.toString())
+                 val priceStr = CurrencyUtils.cleanNumberString(holder.etPrice.text.toString())
+                 
+                 val cost = costStr.toDoubleOrNull() ?: item.costPrice
+                 val price = priceStr.toDoubleOrNull() ?: item.price
                  onSave(item, price, cost, stock)
             }
             
@@ -871,5 +1242,180 @@ class PosFragment : Fragment() {
         }
 
         override fun getItemCount(): Int = items.size
+    }
+
+    // --- Product Search Pop-up ---
+    
+    data class SearchProductItem(
+        val master: com.example.helmfaras.data.local.entity.ProductMaster,
+        val variant: com.example.helmfaras.data.local.entity.ProductVariant
+    )
+
+    class SearchProductAdapter(
+        private val onItemClick: (SearchProductItem) -> Unit
+    ) : RecyclerView.Adapter<SearchProductAdapter.ViewHolder>() {
+        
+        private var items = listOf<SearchProductItem>()
+        
+        fun submitList(newItems: List<SearchProductItem>) {
+            items = newItems
+            notifyDataSetChanged()
+        }
+        
+        inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            val tvName: TextView = view.findViewById(R.id.tv_search_product_name)
+            val tvVariant: TextView = view.findViewById(R.id.tv_search_product_variant)
+            val tvStock: TextView = view.findViewById(R.id.tv_search_product_stock)
+            val tvPrice: TextView = view.findViewById(R.id.tv_search_product_price)
+            val btnAdd: View = view.findViewById(R.id.btn_add_search_product)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_search_product, parent, false)
+            return ViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            val item = items[position]
+            holder.tvName.text = "${item.master.brand} ${item.master.modelName}"
+            
+            val variantLabel = when {
+                item.variant.color.isNotEmpty() && item.variant.size.isNotEmpty() -> "${item.variant.color} - ${item.variant.size}"
+                item.variant.color.isNotEmpty() -> item.variant.color
+                item.variant.size.isNotEmpty() -> item.variant.size
+                else -> "Default / No Variant"
+            }
+            holder.tvVariant.text = variantLabel
+            
+            holder.tvStock.visibility = View.GONE
+            holder.itemView.alpha = 1.0f
+            
+            val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
+            holder.tvPrice.text = numberFormat.format(item.variant.price).replace("Rp", "Rp ").replace(",00", "")
+            
+            val clickAction = {
+                onItemClick(item)
+            }
+            holder.btnAdd.setOnClickListener { clickAction() }
+            holder.itemView.setOnClickListener { clickAction() }
+        }
+
+        override fun getItemCount() = items.size
+    }
+
+    private fun showSearchProductsDialog(viewModel: MainViewModel) {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_search_products, null)
+        val etSearchQuery = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_search_query)
+        val rvSearchResults = dialogView.findViewById<RecyclerView>(R.id.rv_search_results)
+        val btnClose = dialogView.findViewById<View>(R.id.btn_close_search)
+        val tvResultCount = dialogView.findViewById<android.widget.TextView>(R.id.tv_search_result_count)
+        val layoutEmpty = dialogView.findViewById<View>(R.id.layout_search_empty)
+        val tvEmptyLabel = dialogView.findViewById<android.widget.TextView>(R.id.tv_empty_search_label)
+        val tvCartCount = dialogView.findViewById<android.widget.TextView>(R.id.tv_search_cart_count)
+
+        val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setView(dialogView)
+        val dialog = builder.create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        btnClose.setOnClickListener { dialog.dismiss() }
+
+        rvSearchResults.layoutManager = LinearLayoutManager(requireContext())
+
+        // Helper: update tampilan jumlah hasil
+        val updateResultUI = { list: List<SearchProductItem>, query: String ->
+            tvResultCount.text = if (list.isNotEmpty()) "${list.size} produk ditemukan" else ""
+            
+            if (list.isEmpty()) {
+                rvSearchResults.visibility = View.GONE
+                layoutEmpty.visibility = View.VISIBLE
+                tvEmptyLabel.text = if (query.isEmpty()) "Ketik nama helm, warna, atau ukuran..."
+                                    else "Tidak ada produk untuk \"$query\""
+            } else {
+                rvSearchResults.visibility = View.VISIBLE
+                layoutEmpty.visibility = View.GONE
+            }
+        }
+
+        // Helper: update badge keranjang
+        val updateCartBadge = {
+            val totalQty = viewModel.cartItems.value?.sumOf { it.qty } ?: 0
+            if (totalQty > 0) {
+                tvCartCount.text = "🛒 $totalQty item di keranjang"
+                tvCartCount.visibility = View.VISIBLE
+            } else {
+                tvCartCount.visibility = View.GONE
+            }
+        }
+
+        val searchAdapter = SearchProductAdapter { item ->
+            viewModel.addToCart(item.variant, "${item.master.brand} ${item.master.modelName}")
+            // Update badge saat tambah
+            dialogView.post { updateCartBadge() }
+            android.widget.Toast.makeText(
+                requireContext(),
+                "✓ ${item.master.brand} ${item.master.modelName} ditambahkan",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+        rvSearchResults.adapter = searchAdapter
+
+        // Tampilkan badge keranjang awal
+        updateCartBadge()
+        // Observe live update badge saat keranjang berubah
+        viewModel.cartItems.observe(viewLifecycleOwner) { _ ->
+            if (dialog.isShowing) updateCartBadge()
+        }
+
+        lifecycleScope.launch {
+            try {
+                val masters = viewModel.getAllMasters()
+                val variants = viewModel.getAllVariants()
+                val searchList = mutableListOf<SearchProductItem>()
+
+                for (variant in variants) {
+                    val master = masters.find { it.id == variant.masterId }
+                    if (master != null) {
+                        searchList.add(SearchProductItem(master, variant))
+                    }
+                }
+
+                // Urutkan per nama helm
+                val sortedList = searchList.sortedBy { "${it.master.brand} ${it.master.modelName}" }
+
+                // Initial load: tampilkan semua
+                searchAdapter.submitList(sortedList)
+                updateResultUI(sortedList, "")
+
+                etSearchQuery.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        val query = s.toString().trim().lowercase()
+                        val filtered = if (query.isEmpty()) {
+                            sortedList
+                        } else {
+                            val queryWords = query.split("\\s+".toRegex())
+                            sortedList.filter { item ->
+                                val fullName = "${item.master.brand} ${item.master.modelName} ${item.variant.color} ${item.variant.size}".lowercase()
+                                queryWords.all { word -> fullName.contains(word) }
+                            }
+                        }
+                        searchAdapter.submitList(filtered)
+                        updateResultUI(filtered, query)
+                    }
+                })
+
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(
+                    requireContext(),
+                    "Gagal memuat produk: ${e.message}",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        dialog.show()
+        etSearchQuery.requestFocus()
     }
 }

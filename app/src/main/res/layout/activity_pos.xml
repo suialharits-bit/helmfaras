@@ -65,6 +65,65 @@
                             android:layout_marginTop="2dp"/>
                     </LinearLayout>
 
+                    <!-- Barang Sementara Button -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/btn_add_temp_item"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        app:cardCornerRadius="8dp"
+                        app:cardElevation="0dp"
+                        app:cardBackgroundColor="#E0E0E0"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground">
+                        
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="16dp"
+                            android:paddingVertical="8dp"
+                            android:gravity="center_vertical">
+                            
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="+ Barang Sementara"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                android:textColor="#212121" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/btn_printer_settings"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        app:cardCornerRadius="8dp"
+                        app:cardElevation="0dp"
+                        app:cardBackgroundColor="#2196F3"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground">
+                        
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp"
+                            android:gravity="center_vertical">
+                            
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:src="@drawable/ic_printer"
+                                app:tint="@color/white"/>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/btn_change_pos_date"
                         android:layout_width="wrap_content"
@@ -104,6 +163,46 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
+
+        <!-- Modern Search Trigger Bar -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/btn_search_products"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            app:cardCornerRadius="8dp"
+            app:cardElevation="0dp"
+            app:cardBackgroundColor="#1AFFFFFF"
+            app:strokeColor="#33FFFFFF"
+            app:strokeWidth="1dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground">
+            
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
+                android:gravity="center_vertical">
+                
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/white"
+                    android:layout_marginEnd="12dp"/>
+                
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="Cari produk helm (merk, warna, ukuran...)"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="14sp"/>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
     <!-- Brand Filter List (Wrapped) -->
@@ -111,10 +210,10 @@
         android:id="@+id/cg_brand_filter"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="0dp"
-        app:chipSpacingHorizontal="4dp"
-        app:chipSpacingVertical="-4dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp"
+        app:chipSpacingHorizontal="12dp"
+        app:chipSpacingVertical="8dp"
         app:singleSelection="true"
         app:selectionRequired="true"/>
 
@@ -225,6 +324,22 @@
                         android:layout_marginTop="4dp"/>
                 </LinearLayout>
     
+                <Button
+                    android:id="@+id/btn_edit_cart_total"
+                    android:layout_width="wrap_content"
+                    android:layout_height="56dp"
+                    android:text="Ubah Total"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="16dp"
+                    app:cornerRadius="16dp"
+                    android:textAllCaps="false"
+                    android:textColor="@color/gray_primary"
+                    app:strokeColor="@color/gray_primary"
+                    app:strokeWidth="1dp"
+                    android:layout_marginEnd="12dp"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"/>
+
                 <Button
                     android:id="@+id/btn_checkout"
                     android:layout_width="wrap_content"

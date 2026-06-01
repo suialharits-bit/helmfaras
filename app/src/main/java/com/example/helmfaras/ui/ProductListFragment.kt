@@ -1,5 +1,6 @@
 package com.example.helmfaras.ui
 
+import com.example.helmfaras.utils.CurrencyUtils
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -14,10 +15,18 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import com.google.android.material.textfield.TextInputEditText
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class ProductListFragment : Fragment() {
 
     private lateinit var viewModel: MainViewModel
+    private var printWebView: WebView? = null // Reference to prevent GC during printing
     
     // Callback to open Add Product page
     // Since we are replacing the main NavHostFragment content, we might need a way to navigate.
@@ -45,12 +54,17 @@ class ProductListFragment : Fragment() {
         val cgBrandFilter = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.cg_brand_filter_list)
 
         val rvProductList = view.findViewById<RecyclerView>(R.id.rv_product_list)
-        rvProductList.layoutManager = LinearLayoutManager(requireContext())
+        rvProductList.layoutManager = androidx.recyclerview.widget.GridLayoutManager(requireContext(), 3)
         val productAdapter = ProductListAdapter { master ->
             // On Edit 
             showEditProductDialog(master)
         }
         rvProductList.adapter = productAdapter
+
+        // Export PDF logic
+        view.findViewById<View>(R.id.btn_export_pdf).setOnClickListener {
+            checkPermissionAndExportPdf()
+        }
 
         // OBSERVERS
         viewModel.posProducts.observe(viewLifecycleOwner) { items ->
@@ -247,14 +261,191 @@ class ProductListFragment : Fragment() {
         dialog.show()
     }
 
+    private fun checkPermissionAndExportPdf() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            // Android 10+: No permission needed
+            exportToPdf()
+        } else {
+            // Android 9 and below: Check permission
+            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                    requireContext(),
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                exportToPdf()
+            } else {
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    100
+                )
+            }
+        }
+    }
+    
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100 && grantResults.isNotEmpty() && 
+            grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            exportToPdf()
+        } else {
+            android.widget.Toast.makeText(
+                requireContext(),
+                "Permission diperlukan untuk menyimpan PDF",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    
+    private fun exportToPdf() {
+        lifecycleScope.launch {
+            try {
+                val masters = viewModel.getAllMasters()
+                val variants = viewModel.getAllVariants()
+                
+                val sdf = SimpleDateFormat("dd MMMM yyyy HH:mm", Locale("id", "ID"))
+                val formattedDate = sdf.format(Date())
+                
+                val totalMasters = masters.size
+                val totalVariants = variants.size
+                
+                var totalCostValue = 0.0
+                var hasRealStock = false
+                variants.forEach { v ->
+                    if (v.stock < 999999) {
+                        totalCostValue += v.costPrice * v.stock
+                        hasRealStock = true
+                    }
+                }
+                val totalCostValueFormatted = if (hasRealStock) {
+                    CurrencyUtils.formatRp(totalCostValue)
+                } else {
+                    "-"
+                }
+                
+                var rowNumber = 1
+                val sb = StringBuilder()
+                masters.forEach { master ->
+                    val mVariants = variants.filter { it.masterId == master.id }
+                    mVariants.forEach { v ->
+                        val variantLabel = when {
+                            v.color.isNotEmpty() && v.size.isNotEmpty() -> "${v.color} - ${v.size}"
+                            v.color.isNotEmpty() -> v.color
+                            v.size.isNotEmpty() -> v.size
+                            else -> "Default"
+                        }
+                        sb.append("<tr>")
+                        sb.append("<td class=\"num-col\">$rowNumber</td>")
+                        sb.append("<td><strong>${master.brand}</strong> ${master.modelName}</td>")
+                        sb.append("<td>$variantLabel</td>")
+                        sb.append("<td class=\"right-col\">${CurrencyUtils.formatRp(v.costPrice)}</td>")
+                        sb.append("<td class=\"right-col\">${CurrencyUtils.formatRp(v.price)}</td>")
+                        sb.append("</tr>")
+                        rowNumber++
+                    }
+                }
+                val rowsHtml = sb.toString()
+                
+                val htmlContent = """
+                    <html>
+                    <head><style>
+                        body { font-family: Arial, sans-serif; padding: 30px; color: #1A1A1A; line-height: 1.4; }
+                        .header { text-align: center; margin-bottom: 40px; border-bottom: 3px solid #000; padding-bottom: 10px; }
+                        h1 { margin: 0; font-size: 24px; text-transform: uppercase; letter-spacing: 1px; }
+                        .period { font-size: 14px; color: #444; margin-top: 5px; }
+                        
+                        .summary-table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
+                        .summary-box { background: #F8F8F8; padding: 15px; border-radius: 4px; text-align: center; border: 1px solid #EEE; }
+                        .summary-label { font-size: 11px; color: #666; text-transform: uppercase; margin-bottom: 5px; }
+                        .summary-value { font-size: 18px; font-weight: bold; }
+                        
+                        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                        th { text-align: left; padding: 10px; border-bottom: 2px solid #000; font-size: 12px; text-transform: uppercase; background-color: #F5F5F5; }
+                        td { padding: 10px; border-bottom: 1px solid #EEE; font-size: 12px; }
+                        .num-col { text-align: center; width: 40px; }
+                        .right-col { text-align: right; }
+                        .stock-infinity { color: #888; font-style: italic; }
+                    </style></head>
+                    <body>
+                        <div class="header">
+                            <h1>Laporan Data Produk & Modal Barang</h1>
+                            <div class="period">Gallery Helmet Payakumbuh</div>
+                            <div class="period" style="font-size: 11px; color: #666; margin-top: 8px;">Dicetak pada: $formattedDate</div>
+                        </div>
+                        
+                        <table class="summary-table">
+                            <tr>
+                                <td width="50%">
+                                    <div class="summary-box">
+                                        <div class="summary-label">Total Jenis Produk</div>
+                                        <div class="summary-value">$totalMasters</div>
+                                    </div>
+                                </td>
+                                <td width="50%">
+                                    <div class="summary-box">
+                                        <div class="summary-label">Total Varian</div>
+                                        <div class="summary-value">$totalVariants</div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+        
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th class="num-col">No</th>
+                                    <th>Merk & Model</th>
+                                    <th>Varian</th>
+                                    <th class="right-col">Harga Modal</th>
+                                    <th class="right-col">Harga Jual</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                $rowsHtml
+                            </tbody>
+                        </table>
+                    </body>
+                    </html>
+                """.trimIndent()
+                
+                // Show immediate feedback to user
+                android.widget.Toast.makeText(requireContext(), "Menyiapkan cetak laporan...", android.widget.Toast.LENGTH_SHORT).show()
+
+                val webView = WebView(requireContext())
+                printWebView = webView // Keep a strong reference to prevent GC during printing
+                webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
+                webView.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        createPdfFromWebView(webView)
+                    }
+                }
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(requireContext(), "Gagal menyiapkan PDF: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    
+    private fun createPdfFromWebView(webView: WebView) {
+        val printManager = requireContext().getSystemService(android.content.Context.PRINT_SERVICE) as PrintManager
+        val printAdapter = webView.createPrintDocumentAdapter("Database_Modal_Barang_${System.currentTimeMillis()}")
+        val jobName = "Database_Modal_Barang_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}"
+        
+        printManager.print(jobName, printAdapter, PrintAttributes.Builder().build())
+        android.widget.Toast.makeText(requireContext(), "Membuka dialog cetak...", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     // Adapter for Variant Edit List (Copied Logic)
-    class EditVariantAdapter(
+    inner class EditVariantAdapter(
         private val items: MutableList<com.example.helmfaras.data.local.entity.ProductVariant>,
         private val onSave: (com.example.helmfaras.data.local.entity.ProductVariant, Double, Double, Int) -> Unit,
         private val onDelete: (com.example.helmfaras.data.local.entity.ProductVariant) -> Unit
     ) : RecyclerView.Adapter<EditVariantAdapter.ViewHolder>() {
         
-        class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             val tvName: TextView = view.findViewById(R.id.tv_variant_name)
             val etStock: TextInputEditText = view.findViewById(R.id.et_stock)
             val etCost: TextInputEditText = view.findViewById(R.id.et_cost)
@@ -280,13 +471,22 @@ class ProductListFragment : Fragment() {
             
             // Populate fields
             holder.etStock.setText(item.stock.toString())
-            holder.etCost.setText(String.format("%.0f", item.costPrice))
-            holder.etPrice.setText(String.format("%.0f", item.price))
+            
+            holder.etCost.setText(CurrencyUtils.formatIndonesian(item.costPrice))
+            holder.etPrice.setText(CurrencyUtils.formatIndonesian(item.price))
+            
+            CurrencyUtils.setupCurrencyFormat(holder.etCost)
+            CurrencyUtils.setupCurrencyFormat(holder.etPrice)
             
             holder.btnSave.setOnClickListener {
                  val stock = holder.etStock.text.toString().toIntOrNull() ?: item.stock
-                 val cost = holder.etCost.text.toString().toDoubleOrNull() ?: item.costPrice
-                 val price = holder.etPrice.text.toString().toDoubleOrNull() ?: item.price
+                 
+                 // Strip symbols before parsing
+                 val costStr = CurrencyUtils.cleanNumberString(holder.etCost.text.toString())
+                 val priceStr = CurrencyUtils.cleanNumberString(holder.etPrice.text.toString())
+                 
+                 val cost = costStr.toDoubleOrNull() ?: item.costPrice
+                 val price = priceStr.toDoubleOrNull() ?: item.price
                  onSave(item, price, cost, stock)
             }
             
@@ -311,29 +511,32 @@ class ProductListAdapter(private val onEdit: (com.example.helmfaras.data.local.e
     }
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val tvName: TextView = view.findViewById(R.id.tv_product_name_list)
-        val tvDetails: TextView = view.findViewById(R.id.tv_product_details_list)
-        val btnEdit: View = view.findViewById(R.id.btn_edit_item_list)
+        val tvBrand: TextView = view.findViewById(R.id.tv_brand)
+        val tvTitle: TextView = view.findViewById(R.id.tv_title)
+        val tvPrice: TextView = view.findViewById(R.id.tv_price)
+        val tvCost: TextView = view.findViewById(R.id.tv_cost_price)
         val root: View = view
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_product_list, parent, false)
+        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_product_card, parent, false)
         return ViewHolder(view)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = items[position]
-        holder.tvName.text = "${item.master.brand} ${item.master.modelName}"
+        holder.tvBrand.text = item.master.brand
+        holder.tvTitle.text = item.master.modelName
         
         // Format price
         val numberFormat = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
         val priceStr = numberFormat.format(item.displayPrice).replace("Rp", "Rp ").replace(",00", "")
+        val costStr = numberFormat.format(item.displayCostPrice).replace("Rp", "Rp ").replace(",00", "")
         
-        holder.tvDetails.text = "Mulai dari $priceStr"
+        holder.tvPrice.text = priceStr
+        holder.tvCost.text = "Modal: $costStr"
         
         holder.root.setOnClickListener { onEdit(item.master) }
-        holder.btnEdit.setOnClickListener { onEdit(item.master) }
     }
 
     override fun getItemCount() = items.size
