@@ -10,6 +10,8 @@ import android.content.SharedPreferences
 import android.widget.Toast
 import com.example.helmfaras.data.local.entity.TransactionHeader
 import com.example.helmfaras.data.local.entity.TransactionItem
+import com.example.helmfaras.data.local.AppDatabase
+import kotlinx.coroutines.runBlocking
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.*
@@ -19,12 +21,117 @@ object PrintHelper {
     private const val KEY_PRINTER_ADDRESS = "printer_address"
     private var activeWebView: WebView? = null
 
+    private fun getOldProductSummaryFromNotes(notes: String?): String? {
+        if (notes == null) return null
+        val index = notes.indexOf(" — ")
+        if (index == -1) return null
+        val afterDash = notes.substring(index + 3)
+        val kembalianIndex = afterDash.indexOf(" (Kembalian: ")
+        return if (kembalianIndex != -1) {
+            afterDash.substring(0, kembalianIndex)
+        } else {
+            afterDash
+        }
+    }
+
+    private fun wordWrap(text: String, limit: Int = 32): List<String> {
+        if (text.length <= limit) return listOf(text)
+        val words = text.split(" ")
+        val lines = mutableListOf<String>()
+        var currentLine = StringBuilder()
+
+        for (word in words) {
+            if (word.isEmpty()) continue
+            if (currentLine.isEmpty()) {
+                currentLine.append(word)
+            } else if (currentLine.length + 1 + word.length <= limit) {
+                currentLine.append(" ").append(word)
+            } else {
+                lines.add(currentLine.toString())
+                currentLine = StringBuilder(word)
+            }
+        }
+        if (currentLine.isNotEmpty()) {
+            lines.add(currentLine.toString())
+        }
+        return lines
+    }
+
+    private fun getOriginalHeader(context: Context, id: Int): TransactionHeader? = runBlocking {
+        try {
+            AppDatabase.getDatabase(context).transactionDao().getHeaderById(id)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun getDailySequence(context: Context, id: Int, timestamp: Long): Int = runBlocking {
+        try {
+            val cal = java.util.Calendar.getInstance()
+            cal.timeInMillis = timestamp
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+            cal.set(java.util.Calendar.MINUTE, 0)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            val startOfDay = cal.timeInMillis
+
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+            cal.set(java.util.Calendar.MINUTE, 59)
+            cal.set(java.util.Calendar.SECOND, 59)
+            cal.set(java.util.Calendar.MILLISECOND, 999)
+            val endOfDay = cal.timeInMillis
+
+            val db = AppDatabase.getDatabase(context)
+            val count = db.transactionDao().getDailySequenceCount(startOfDay, endOfDay, id)
+            if (count > 0) count else 1
+        } catch (e: Exception) {
+            1
+        }
+    }
+
+    private fun formatTransactionId(context: Context, id: Int, timestamp: Long): String {
+        val sdfDatePrefix = SimpleDateFormat("yyMMdd", Locale.getDefault())
+        val datePrefix = sdfDatePrefix.format(Date(timestamp))
+        val sequence = getDailySequence(context, id, timestamp)
+        return "$datePrefix-$sequence"
+    }
+
+    private fun formatOriginalId(context: Context, originalId: Int): String {
+        val origHeader = getOriginalHeader(context, originalId)
+        return if (origHeader != null) {
+            formatTransactionId(context, originalId, origHeader.dateTimestamp)
+        } else {
+            val sdfDatePrefix = SimpleDateFormat("yyMMdd", Locale.getDefault())
+            val datePrefix = sdfDatePrefix.format(Date())
+            "$datePrefix-$originalId"
+        }
+    }
+
+    fun printDirect(
+        context: Context,
+        header: TransactionHeader,
+        items: List<TransactionItem>,
+        printCount: Int = 1
+    ) {
+        val address = getPrinterAddress(context)
+        if (address != null && BluetoothPrintHelper.isPermissionGranted(context)) {
+            printToBluetooth(context, header, items, printCount)
+        } else {
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            for (i in 0 until printCount) {
+                handler.postDelayed({
+                    printReceipt(context, header, items)
+                }, i * 5000L) // Default 5 seconds delay between prints
+            }
+        }
+    }
+
     fun showPrintPreview(
         context: Context,
         header: TransactionHeader,
         items: List<TransactionItem>
     ) {
-        val htmlContent = generateHtml(header, items)
+        val htmlContent = generateHtml(context, header, items)
         
         val dialogView = android.view.LayoutInflater.from(context).inflate(com.example.helmfaras.R.layout.dialog_receipt_preview, null)
         val webView = dialogView.findViewById<WebView>(com.example.helmfaras.R.id.wv_receipt_preview)
@@ -164,7 +271,7 @@ object PrintHelper {
         dialog.show()
     }
 
-    fun printToBluetooth(context: Context, header: TransactionHeader, items: List<TransactionItem>) {
+    fun printToBluetooth(context: Context, header: TransactionHeader, items: List<TransactionItem>, printCount: Int = 1) {
         val address = getPrinterAddress(context)
         if (address == null) {
             Toast.makeText(context, "Printer belum diatur. Silakan atur di ikon printer.", Toast.LENGTH_LONG).show()
@@ -181,124 +288,214 @@ object PrintHelper {
                     val sdfTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                     val date = Date(header.dateTimestamp)
 
-                    BluetoothPrintHelper.resetPrinter()
-                    
-                    // Header
-                    BluetoothPrintHelper.setAlignCenter()
-                    BluetoothPrintHelper.setBold(true)
-                    BluetoothPrintHelper.setFontSize(1)
-                    BluetoothPrintHelper.printText("GALLERY HELMET\n")
-                    BluetoothPrintHelper.printText("PAYAKUMBUH\n")
-                    BluetoothPrintHelper.setBold(false)
-                    BluetoothPrintHelper.setFontSize(0)
-                    BluetoothPrintHelper.printText("Jl. Soekarno-Hatta, No. 163\n")
-                    BluetoothPrintHelper.printText("Kel. Parit Rantang\n")
-                    
-                    BluetoothPrintHelper.printLineSeparator()
-                    
-                    // Meta
-                    BluetoothPrintHelper.setAlignLeft()
-                    BluetoothPrintHelper.printText("Tgl : ${sdfDate.format(date)} ${sdfTime.format(date)}\n")
-                    BluetoothPrintHelper.printText("ID  : #${header.id}\n")
-                    BluetoothPrintHelper.printText("Kasir: ${header.cashierName}\n")
-                    
-                    BluetoothPrintHelper.printLineSeparator()
-                    
-                    // Items
-                    items.forEach { item ->
-                        BluetoothPrintHelper.setAlignLeft()
-                        BluetoothPrintHelper.printText("${item.productNameSnapshot}\n")
+                    for (p in 1..printCount) {
+                        BluetoothPrintHelper.resetPrinter()
                         
-                        val variantInfo = item.variantSnapshot
-                        if (variantInfo.isNotEmpty()) {
-                            BluetoothPrintHelper.printText("($variantInfo)\n")
+                        // Header
+                        BluetoothPrintHelper.setAlignCenter()
+                        BluetoothPrintHelper.setBold(true)
+                        BluetoothPrintHelper.setFontSize(1)
+                        BluetoothPrintHelper.printText("GALLERY HELMET\n")
+                        BluetoothPrintHelper.printText("PAYAKUMBUH\n")
+                        BluetoothPrintHelper.setBold(false)
+                        BluetoothPrintHelper.setFontSize(0)
+                        wordWrap("Jl. Soekarno-Hatta No. 163, Parit Rantang", 32).forEach { line ->
+                            BluetoothPrintHelper.printText("$line\n")
                         }
                         
-                        val qtyPrice = "${item.quantity} x ${nf.format(item.priceSnapshot)}"
-                        val total = nf.format(item.priceSnapshot * item.quantity)
+                        BluetoothPrintHelper.printLineSeparator()
                         
-                        // Simple padding for right align total
-                        val spaces = 32 - qtyPrice.length - total.length
-                        val padding = if (spaces > 0) " ".repeat(spaces) else " "
+                        // Meta
+                        BluetoothPrintHelper.setAlignLeft()
+                        BluetoothPrintHelper.printText("Tgl: ${sdfDate.format(date)} ${sdfTime.format(date)}\n")
+                        val formattedId = formatTransactionId(context, header.id, header.dateTimestamp)
+                        val metaLine = "ID : $formattedId | Kasir: ${header.cashierName}"
+                        wordWrap(metaLine, 32).forEach { line ->
+                            BluetoothPrintHelper.printText("$line\n")
+                        }
+                        if (header.isExchange && header.originalTransactionId != 0) {
+                            val formattedOrigId = formatOriginalId(context, header.originalTransactionId)
+                            BluetoothPrintHelper.printText("Tukar dari: $formattedOrigId\n")
+                        }
                         
-                        BluetoothPrintHelper.printText("$qtyPrice$padding$total\n")
+                        // Show old items returned
+                        val oldSummary = getOldProductSummaryFromNotes(header.notes)
+                        if (header.isExchange && !oldSummary.isNullOrEmpty()) {
+                            BluetoothPrintHelper.printLineSeparator()
+                            BluetoothPrintHelper.setAlignLeft()
+                            BluetoothPrintHelper.setBold(true)
+                            BluetoothPrintHelper.printText("Barang yang Ditukar:\n")
+                            BluetoothPrintHelper.setBold(false)
+                            oldSummary.split(", ").forEach { item ->
+                                wordWrap(item, 30).forEach { line ->
+                                    BluetoothPrintHelper.printText("- $line\n")
+                                }
+                            }
+                        }
+
+                        if (header.isExchange) {
+                            BluetoothPrintHelper.printLineSeparator()
+                            BluetoothPrintHelper.setAlignLeft()
+                            BluetoothPrintHelper.setBold(true)
+                            BluetoothPrintHelper.printText("Produk Pengganti:\n")
+                            BluetoothPrintHelper.setBold(false)
+                        } else {
+                            BluetoothPrintHelper.printLineSeparator()
+                        }
+                        
+                        // Items
+                        items.forEach { item ->
+                            BluetoothPrintHelper.setAlignLeft()
+                            val displayName = if (item.variantSnapshot.isNotEmpty()) {
+                                "${item.productNameSnapshot} (${item.variantSnapshot})"
+                            } else {
+                                item.productNameSnapshot
+                            }
+                            wordWrap(displayName, 32).forEach { line ->
+                                BluetoothPrintHelper.printText("$line\n")
+                            }
+                            
+                            val itemNotes = item.notes
+                            if (!itemNotes.isNullOrEmpty()) {
+                                BluetoothPrintHelper.printText(" * Catatan: $itemNotes\n")
+                            }
+                            
+                            val qtyPrice = "${item.quantity} x ${nf.format(item.priceSnapshot)}"
+                            val total = nf.format(item.priceSnapshot * item.quantity)
+                            
+                            // Simple padding for right align total
+                            val spaces = 32 - qtyPrice.length - total.length
+                            val padding = if (spaces > 0) " ".repeat(spaces) else " "
+                            
+                            BluetoothPrintHelper.printText("$qtyPrice$padding$total\n")
+                        }
+                        
+                        BluetoothPrintHelper.printLineSeparator()
+                        
+                        // Totals
+                        val itemsSum = items.sumOf { it.priceSnapshot * it.quantity }
+                        if (header.isExchange) {
+                            val oldTotal = itemsSum - header.totalAmount
+                            
+                            val subLabel = "Total Produk Baru"
+                            val subVal = nf.format(itemsSum)
+                            val sSpaces = 32 - subLabel.length - subVal.length
+                            val sPadding = if (sSpaces > 0) " ".repeat(sSpaces) else " "
+                            BluetoothPrintHelper.printText("$subLabel$sPadding$subVal\n")
+                            
+                            val oldLabel = "Nilai Barang Lama"
+                            val oldVal = "-${nf.format(oldTotal)}"
+                            val oSpaces = 32 - oldLabel.length - oldVal.length
+                            val oPadding = if (oSpaces > 0) " ".repeat(oSpaces) else " "
+                            BluetoothPrintHelper.printText("$oldLabel$oPadding$oldVal\n")
+                            
+                            BluetoothPrintHelper.printLineSeparator()
+                            
+                            val totalLabel = if (header.totalAmount >= 0) "TOTAL SISA BAYAR" else "TOTAL KEMBALIAN"
+                            val totalVal = nf.format(java.lang.Math.abs(header.totalAmount))
+                            val tSpaces = 32 - totalLabel.length - totalVal.length
+                            val tPadding = if (tSpaces > 0) " ".repeat(tSpaces) else " "
+                            
+                            BluetoothPrintHelper.setBold(true)
+                            BluetoothPrintHelper.printText("$totalLabel$tPadding$totalVal\n")
+                            BluetoothPrintHelper.setBold(false)
+                        } else {
+                            if (itemsSum != header.totalAmount) {
+                                val subLabel = "Subtotal"
+                                val subVal = nf.format(itemsSum)
+                                val sSpaces = 32 - subLabel.length - subVal.length
+                                val sPadding = if (sSpaces > 0) " ".repeat(sSpaces) else " "
+                                BluetoothPrintHelper.printText("$subLabel$sPadding$subVal\n")
+                                
+                                val diff = java.lang.Math.abs(itemsSum - header.totalAmount)
+                                val sign = if (header.totalAmount < itemsSum) "-" else "+"
+                                val label = if (header.totalAmount < itemsSum) "Diskon" else "Penyesuaian"
+                                val formattedDiff = "$sign${nf.format(diff)}"
+                                val dSpaces = 32 - label.length - formattedDiff.length
+                                val dPadding = if (dSpaces > 0) " ".repeat(dSpaces) else " "
+                                BluetoothPrintHelper.printText("$label$dPadding$formattedDiff\n")
+                            }
+                            
+                            val totalLabel = "TOTAL"
+                            val totalVal = nf.format(header.totalAmount)
+                            val tSpaces = 32 - totalLabel.length - totalVal.length
+                            val tPadding = if (tSpaces > 0) " ".repeat(tSpaces) else " "
+                            
+                            BluetoothPrintHelper.setBold(true)
+                            BluetoothPrintHelper.printText("$totalLabel$tPadding$totalVal\n")
+                            BluetoothPrintHelper.setBold(false)
+                        }
+                        
+                        // Payments
+                        if (header.isExchange) {
+                            if (header.totalAmount > 0) {
+                                val pL = header.paymentMethod
+                                val pV = nf.format(if(header.paymentMethod == "Cash") header.cashAmount else header.qrisAmount)
+                                val pS = 32 - pL.length - pV.length
+                                BluetoothPrintHelper.printText("$pL${" ".repeat(if(pS>0) pS else 1)}$pV\n")
+                            } else if (header.totalAmount < 0) {
+                                val refundLabel = "Kembalian (Tunai)"
+                                val refundVal = nf.format(java.lang.Math.abs(header.totalAmount))
+                                val rS = 32 - refundLabel.length - refundVal.length
+                                BluetoothPrintHelper.printText("$refundLabel${" ".repeat(if(rS>0) rS else 1)}$refundVal\n")
+                            } else {
+                                val statusLabel = "Status"
+                                val statusVal = "TUKAR SEPADAN"
+                                val stS = 32 - statusLabel.length - statusVal.length
+                                BluetoothPrintHelper.printText("$statusLabel${" ".repeat(if(stS>0) stS else 1)}$statusVal\n")
+                            }
+                        } else {
+                            if (header.paymentMethod.startsWith("DP")) {
+                                val dpLabel = "DP Paid"
+                                val dpVal = nf.format(header.dpAmount)
+                                val dpS = 32 - dpLabel.length - dpVal.length
+                                BluetoothPrintHelper.printText("$dpLabel${" ".repeat(if(dpS>0) dpS else 1)}$dpVal\n")
+                                
+                                val sisaLabel = "SISA"
+                                val sisaVal = nf.format(header.totalAmount - header.dpAmount)
+                                val sisaS = 32 - sisaLabel.length - sisaVal.length
+                                BluetoothPrintHelper.printText("$sisaLabel${" ".repeat(if(sisaS>0) sisaS else 1)}$sisaVal\n")
+                            } else if (header.paymentMethod == "Mix") {
+                                val cL = "Tunai"
+                                val cV = nf.format(header.cashAmount)
+                                val cS = 32 - cL.length - cV.length
+                                BluetoothPrintHelper.printText("$cL${" ".repeat(if(cS>0) cS else 1)}$cV\n")
+                                
+                                val qL = "QRIS"
+                                val qV = nf.format(header.qrisAmount)
+                                val qS = 32 - qL.length - qV.length
+                                BluetoothPrintHelper.printText("$qL${" ".repeat(if(qS>0) qS else 1)}$qV\n")
+                            } else {
+                                val pL = header.paymentMethod
+                                val pV = nf.format(if(header.paymentMethod == "Cash") header.cashAmount else header.qrisAmount)
+                                val pS = 32 - pL.length - pV.length
+                                BluetoothPrintHelper.printText("$pL${" ".repeat(if(pS>0) pS else 1)}$pV\n")
+                            }
+                        }
+                        
+                        BluetoothPrintHelper.printLineSeparator()
+                        
+                        // Footer
+                        BluetoothPrintHelper.setAlignCenter()
+                        BluetoothPrintHelper.printText("Terima Kasih\n")
+                        wordWrap("Barang tidak dapat ditukar/dikembalikan", 32).forEach { line ->
+                            BluetoothPrintHelper.printText("$line\n")
+                        }
+                        
+                        BluetoothPrintHelper.printNewLine()
+                        BluetoothPrintHelper.printNewLine()
+                        
+                        // Feed/Cut space if printing multiple copies
+                        if (p < printCount) {
+                            BluetoothPrintHelper.printNewLine()
+                            BluetoothPrintHelper.printNewLine()
+                            try {
+                                Thread.sleep(5000L) // Delay 5 seconds between copies
+                            } catch (e: InterruptedException) {
+                                Log.e("PrintHelper", "Delay interrupted", e)
+                            }
+                        }
                     }
-                    
-                    BluetoothPrintHelper.printLineSeparator()
-                    
-                    // Totals
-                    val itemsSum = items.sumOf { it.priceSnapshot * it.quantity }
-                    if (itemsSum != header.totalAmount) {
-                        val subLabel = "Subtotal"
-                        val subVal = nf.format(itemsSum)
-                        val sSpaces = 32 - subLabel.length - subVal.length
-                        val sPadding = if (sSpaces > 0) " ".repeat(sSpaces) else " "
-                        BluetoothPrintHelper.printText("$subLabel$sPadding$subVal\n")
-                        
-                        val diff = java.lang.Math.abs(itemsSum - header.totalAmount)
-                        val sign = if (header.totalAmount < itemsSum) "-" else "+"
-                        val label = if (header.totalAmount < itemsSum) "Diskon" else "Penyesuaian"
-                        val formattedDiff = "$sign${nf.format(diff)}"
-                        val dSpaces = 32 - label.length - formattedDiff.length
-                        val dPadding = if (dSpaces > 0) " ".repeat(dSpaces) else " "
-                        BluetoothPrintHelper.printText("$label$dPadding$formattedDiff\n")
-                    } else {
-                        val subLabel = "Subtotal"
-                        val subVal = nf.format(header.totalAmount)
-                        val sSpaces = 32 - subLabel.length - subVal.length
-                        val sPadding = if (sSpaces > 0) " ".repeat(sSpaces) else " "
-                        BluetoothPrintHelper.printText("$subLabel$sPadding$subVal\n")
-                    }
-                    
-                    val totalLabel = "TOTAL"
-                    val totalVal = nf.format(header.totalAmount)
-                    val tSpaces = 32 - totalLabel.length - totalVal.length
-                    val tPadding = if (tSpaces > 0) " ".repeat(tSpaces) else " "
-                    
-                    BluetoothPrintHelper.setBold(true)
-                    BluetoothPrintHelper.printText("$totalLabel$tPadding$totalVal\n")
-                    BluetoothPrintHelper.setBold(false)
-                    
-                    // Payments
-                    if (header.paymentMethod.startsWith("DP")) {
-                        val dpLabel = "DP Paid"
-                        val dpVal = nf.format(header.dpAmount)
-                        val dpS = 32 - dpLabel.length - dpVal.length
-                        BluetoothPrintHelper.printText("$dpLabel${" ".repeat(if(dpS>0) dpS else 1)}$dpVal\n")
-                        
-                        val sisaLabel = "SISA"
-                        val sisaVal = nf.format(header.totalAmount - header.dpAmount)
-                        val sisaS = 32 - sisaLabel.length - sisaVal.length
-                        BluetoothPrintHelper.printText("$sisaLabel${" ".repeat(if(sisaS>0) sisaS else 1)}$sisaVal\n")
-                    } else if (header.paymentMethod == "Mix") {
-                        val cL = "Tunai"
-                        val cV = nf.format(header.cashAmount)
-                        val cS = 32 - cL.length - cV.length
-                        BluetoothPrintHelper.printText("$cL${" ".repeat(if(cS>0) cS else 1)}$cV\n")
-                        
-                        val qL = "QRIS"
-                        val qV = nf.format(header.qrisAmount)
-                        val qS = 32 - qL.length - qV.length
-                        BluetoothPrintHelper.printText("$qL${" ".repeat(if(qS>0) qS else 1)}$qV\n")
-                    } else {
-                        val pL = header.paymentMethod
-                        val pV = nf.format(if(header.paymentMethod == "Cash") header.cashAmount else header.qrisAmount)
-                        val pS = 32 - pL.length - pV.length
-                        BluetoothPrintHelper.printText("$pL${" ".repeat(if(pS>0) pS else 1)}$pV\n")
-                    }
-                    
-                    BluetoothPrintHelper.printLineSeparator()
-                    
-                    // Footer
-                    BluetoothPrintHelper.setAlignCenter()
-                    BluetoothPrintHelper.printText("Terima Kasih\n")
-                    BluetoothPrintHelper.printText("Barang yang sudah dibeli\n")
-                    BluetoothPrintHelper.printText("tdk dpt ditukar/dikembalikan\n")
-                    
-                    BluetoothPrintHelper.printNewLine()
-                    BluetoothPrintHelper.printNewLine()
-                    BluetoothPrintHelper.printNewLine()
-                    
                 } catch (e: Exception) {
                     Log.e("PrintHelper", "Error during bluetooth print", e)
                 } finally {
@@ -321,7 +518,7 @@ object PrintHelper {
         val webView = WebView(context)
         activeWebView = webView // Keep a strong reference to prevent GC during printing
 
-        val htmlContent = generateHtml(header, items)
+        val htmlContent = generateHtml(context, header, items)
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
@@ -339,7 +536,7 @@ object PrintHelper {
         webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
     }
 
-    private fun generateHtml(header: TransactionHeader, items: List<TransactionItem>): String {
+    private fun generateHtml(context: Context, header: TransactionHeader, items: List<TransactionItem>): String {
         val nf = NumberFormat.getInstance(Locale.Builder().setLanguage("id").setRegion("ID").build())
         val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val sdfTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -351,15 +548,101 @@ object PrintHelper {
 
         val itemsHtml = StringBuilder()
         items.forEach { item ->
+            val noteHtml = if (!item.notes.isNullOrEmpty()) {
+                "<div class=\"item-notes\" style=\"font-size: 9px; font-style: italic; color: #555;\">Catatan: ${item.notes}</div>"
+            } else ""
+            val displayName = if (item.variantSnapshot.isNotEmpty()) {
+                "${item.productNameSnapshot} (${item.variantSnapshot})"
+            } else {
+                item.productNameSnapshot
+            }
             itemsHtml.append("""
                 <div class="item">
-                    <div class="item-name">${item.productNameSnapshot}</div>
+                    <div class="item-name">$displayName</div>
                     <div class="item-details">
                         <span class="qty-price">${item.quantity} X ${nf.format(item.priceSnapshot)}</span>
                         <span class="item-total">${nf.format(item.priceSnapshot * item.quantity)}</span>
                     </div>
+                    $noteHtml
                 </div>
             """.trimIndent())
+        }
+
+        val oldSummary = getOldProductSummaryFromNotes(header.notes)
+        val oldSummaryHtml = if (header.isExchange && !oldSummary.isNullOrEmpty()) {
+            val bulletPoints = oldSummary.split(", ").joinToString("") { "<li style=\"margin-bottom: 2px;\">$it</li>" }
+            """
+            <div class="divider"></div>
+            <div style="font-size: 9px; margin: 4px 0;">
+                <div class="bold" style="text-transform: uppercase; font-size: 9px; margin-bottom: 2px;">Barang yang Ditukar:</div>
+                <ul style="margin: 0; padding-left: 12px; list-style-type: square;">
+                    $bulletPoints
+                </ul>
+            </div>
+            """.trimIndent()
+        } else ""
+
+        val totalsHtml = if (header.isExchange) {
+            val oldTotal = itemsSum - header.totalAmount
+            """
+            <div class="totals-row"><span>Total Produk Baru</span><span>${nf.format(itemsSum)}</span></div>
+            <div class="totals-row"><span>Nilai Barang Lama</span><span>-${nf.format(oldTotal)}</span></div>
+            """.trimIndent()
+        } else {
+            if (itemsSum != header.totalAmount) {
+                val diff = java.lang.Math.abs(itemsSum - header.totalAmount)
+                val sign = if (header.totalAmount < itemsSum) "-" else "+"
+                val label = if (header.totalAmount < itemsSum) "Diskon" else "Penyesuaian"
+                "<div class=\"totals-row\"><span>Subtotal</span><span>${nf.format(itemsSum)}</span></div><div class=\"totals-row\"><span>$label</span><span>$sign${nf.format(diff)}</span></div>"
+            } else {
+                ""
+            }
+        }
+
+        val paymentsHtml = if (header.isExchange) {
+            if (header.totalAmount > 0) {
+                if (header.paymentMethod == "Cash") {
+                    """
+                    <div class="totals-row">
+                        <span>Tunai (Cash)</span>
+                        <span>${nf.format(header.totalAmount)}</span>
+                    </div>
+                    """.trimIndent()
+                } else {
+                    """
+                    <div class="totals-row">
+                        <span>QRIS / Transfer</span>
+                        <span>${nf.format(header.totalAmount)}</span>
+                    </div>
+                    """.trimIndent()
+                }
+            } else if (header.totalAmount < 0) {
+                """
+                <div class="totals-row">
+                    <span>Kembalian (Tunai)</span>
+                    <span>${nf.format(java.lang.Math.abs(header.totalAmount))}</span>
+                </div>
+                """.trimIndent()
+            } else {
+                """
+                <div class="totals-row">
+                    <span>Status</span>
+                    <span class="bold">TUKAR SEPADAN</span>
+                </div>
+                """.trimIndent()
+            }
+        } else {
+            """
+            <div class="totals-row">
+                <span>Tunai (Cash)</span>
+                <span>${nf.format(header.cashAmount)}</span>
+            </div>
+            
+            <div class="totals-row">
+                <span>QRIS / Transfer</span>
+                <span>${nf.format(header.qrisAmount)}</span>
+            </div>
+            """.trimIndent()
         }
 
         return """
@@ -429,9 +712,9 @@ object PrintHelper {
             <body>
                 <div class="header">
                     <div class="store-name">GALLERY HELMET PAYAKUMBUH</div>
+                    ${if (header.isExchange) "<div class=\"store-name\" style=\"font-size: 11px; margin-top: 3px; color: #d32f2f;\">STRUK TUKAR BARANG</div>" else ""}
                     <div class="address" style="margin-top: 1px;">
-                        Jalan Soekarno-Hatta, No. 163,<br>
-                        Kel. Parit Rantang, Kec. Payakumbuh Barat
+                        Jl. Soekarno-Hatta No. 163, Parit Rantang
                     </div>
                 </div>
                 
@@ -439,16 +722,20 @@ object PrintHelper {
                 
                 <div class="meta">
                     <div style="text-align: left;">
-                        ${sdfDate.format(date)}<br>
-                        ${sdfTime.format(date)}
+                        ${sdfDate.format(date)} ${sdfTime.format(date)}<br>
+                        Cashier: ${header.cashierName}
+                        ${if (header.isExchange && header.originalTransactionId != 0) "<br/><span class=\"bold\">Tukar ${formatOriginalId(context, header.originalTransactionId)}</span>" else ""}
                     </div>
                     <div style="text-align: right;">
-                        Cashier : ${header.cashierName}<br>
-                        ID : #${header.id}
+                        ID: ${formatTransactionId(context, header.id, header.dateTimestamp)}
                     </div>
                 </div>
                 
+                $oldSummaryHtml
+                
                 <div class="divider"></div>
+                
+                ${if (header.isExchange) "<div class=\"bold\" style=\"font-size: 9px; margin-bottom: 4px; text-transform: uppercase;\">Produk Pengganti:</div>" else ""}
                 
                 <div>
                     ${itemsHtml.toString()}
@@ -456,40 +743,22 @@ object PrintHelper {
                 
                 <div class="divider"></div>
                 
-                ${
-                    if (itemsSum != header.totalAmount) {
-                        val diff = java.lang.Math.abs(itemsSum - header.totalAmount)
-                        val sign = if (header.totalAmount < itemsSum) "-" else "+"
-                        val label = if (header.totalAmount < itemsSum) "Diskon" else "Penyesuaian"
-                        "<div class=\"totals-row\"><span>Subtotal</span><span>${nf.format(itemsSum)}</span></div><div class=\"totals-row\"><span>$label</span><span>$sign${nf.format(diff)}</span></div>"
-                    } else {
-                        "<div class=\"totals-row\"><span>Subtotal</span><span>${nf.format(header.totalAmount)}</span></div>"
-                    }
-                }
+                $totalsHtml
                 
-                <div class="totals-row bold" style="font-size: 16px; margin-top: 5px; margin-bottom: 5px;">
-                    <span>TOTAL</span>
-                    <span>${nf.format(header.totalAmount)}</span>
+                <div class="totals-row bold" style="font-size: 14px; margin-top: 5px; margin-bottom: 5px;">
+                    <span>${if (header.isExchange) { if (header.totalAmount >= 0) "TOTAL SISA BAYAR" else "TOTAL KEMBALIAN" } else "TOTAL"}</span>
+                    <span>${nf.format(if (header.isExchange) java.lang.Math.abs(header.totalAmount) else header.totalAmount)}</span>
                 </div>
                 
                 <div class="divider"></div>
                 
-                <div class="totals-row">
-                    <span>Tunai (Cash)</span>
-                    <span>${nf.format(header.cashAmount)}</span>
-                </div>
-                
-                <div class="totals-row">
-                    <span>QRIS / Transfer</span>
-                    <span>${nf.format(header.qrisAmount)}</span>
-                </div>
+                $paymentsHtml
                 
                 <div class="divider"></div>
                 
                 <div class="footer">
-                    Terima Kasih Atas Kunjungan Anda<br>
-                    Barang Yang Sudah Dibeli<br>
-                    Tidak Dapat Ditukar/Dikembalikan
+                    Terima Kasih<br>
+                    Barang tidak dapat ditukar/dikembalikan
                 </div>
                 
                 <div class="spacer-bottom"></div>

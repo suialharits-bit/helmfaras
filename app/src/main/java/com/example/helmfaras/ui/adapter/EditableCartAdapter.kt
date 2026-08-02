@@ -11,7 +11,8 @@ import com.example.helmfaras.ui.MainViewModel
 
 class EditableCartAdapter(
     private val onUpdateQty: (MainViewModel.CartItem, Int) -> Unit,
-    private val onUpdatePrice: (MainViewModel.CartItem) -> Unit
+    private val onUpdatePrice: (MainViewModel.CartItem) -> Unit,
+    private val onUpdateNotes: (MainViewModel.CartItem) -> Unit
 ) : RecyclerView.Adapter<EditableCartAdapter.ViewHolder>() {
 
     private var items: List<MainViewModel.CartItem> = emptyList()
@@ -54,6 +55,16 @@ class EditableCartAdapter(
         
         // Shortcut to edit price directly
         holder.btnEditPrice.setOnClickListener { onUpdatePrice(item) }
+        
+        // Display Note
+        if (!item.notes.isNullOrEmpty()) {
+            holder.tvNote.text = item.notes
+            holder.tvNote.setTextColor(holder.itemView.context.getColor(R.color.black))
+        } else {
+            holder.tvNote.text = "Tambah catatan..."
+            holder.tvNote.setTextColor(holder.itemView.context.getColor(R.color.gray_light))
+        }
+        holder.layoutNote.setOnClickListener { onUpdateNotes(item) }
     }
 
     override fun getItemCount() = items.size
@@ -66,5 +77,7 @@ class EditableCartAdapter(
         val btnPlus: ImageButton = view.findViewById(R.id.btn_cart_plus)
         val btnMinus: ImageButton = view.findViewById(R.id.btn_cart_minus)
         val btnEditPrice: ImageButton = view.findViewById(R.id.btn_cart_edit_price)
+        val tvNote: TextView = view.findViewById(R.id.tv_item_note)
+        val layoutNote: View = view.findViewById(R.id.layout_item_note)
     }
 }

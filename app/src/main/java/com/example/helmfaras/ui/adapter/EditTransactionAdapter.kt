@@ -36,7 +36,8 @@ class EditTransactionAdapter : RecyclerView.Adapter<EditTransactionAdapter.ViewH
         fun bind(detailItem: TransactionDetailItem, position: Int) {
             val item = detailItem.item
             binding.tvName.text = item.productNameSnapshot
-            binding.tvVariant.text = "${item.variantSnapshot} x${item.quantity}"
+            val noteText = if (!item.notes.isNullOrEmpty()) "\nCatatan: ${item.notes}" else ""
+            binding.tvVariant.text = "${item.variantSnapshot} x${item.quantity}$noteText"
             
             // Bind Cost Price
             val costString = CurrencyUtils.formatIndonesian(detailItem.costPrice)

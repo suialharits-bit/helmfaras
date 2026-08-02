@@ -50,7 +50,7 @@
                 android:layout_width="0dp"
                 android:layout_height="50dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="4dp"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeColor="#212121"
@@ -82,7 +82,8 @@
                 android:layout_width="0dp"
                 android:layout_height="50dp"
                 android:layout_weight="1"
-                android:layout_marginHorizontal="3dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeColor="#E0E0E0"
@@ -108,13 +109,13 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Cashier: Azizah -->
+            <!-- Cashier: Gina -->
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/card_cashier_azizah"
+                android:id="@+id/card_cashier_gina"
                 android:layout_width="0dp"
                 android:layout_height="50dp"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="4dp"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeColor="#E0E0E0"
@@ -130,10 +131,10 @@
                     android:gravity="center">
                     
                     <TextView
-                        android:id="@+id/tv_cashier_azizah"
+                        android:id="@+id/tv_cashier_gina"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Azizah"
+                        android:text="Gina"
                         android:textSize="14sp"
                         android:textStyle="bold"
                         android:textColor="@color/gray_primary"/>

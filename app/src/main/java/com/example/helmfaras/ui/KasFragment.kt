@@ -1,6 +1,7 @@
 package com.example.helmfaras.ui
 
 import com.example.helmfaras.utils.CurrencyUtils
+import com.example.helmfaras.utils.SecurityUtils
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -389,38 +390,181 @@ class KasFragment : Fragment() {
         val btnClose = dialogView.findViewById<android.view.View>(R.id.btn_close)
         val btnSave = dialogView.findViewById<android.view.View>(R.id.btn_save)
         val btnDelete = dialogView.findViewById<android.view.View>(R.id.btn_delete_transaction)
+        val layoutDpStatus = dialogView.findViewById<android.view.View>(R.id.layout_dp_status)
+        val btnTukarBarang = dialogView.findViewById<android.view.View>(R.id.btn_tukar_barang)
+
+        // Hide DP payoff and Exchange buttons in Kas fragment
+        layoutDpStatus.visibility = android.view.View.GONE
+        btnTukarBarang.visibility = android.view.View.GONE
+
+        // Bind New Edit Views
+        val tvEditDate = dialogView.findViewById<android.widget.TextView>(R.id.tv_edit_date)
+        val spinnerCashier = dialogView.findViewById<android.widget.Spinner>(R.id.spinner_edit_cashier)
+        val spinnerPaymentMethod = dialogView.findViewById<android.widget.Spinner>(R.id.spinner_edit_payment_method)
+        val layoutMixAmounts = dialogView.findViewById<android.view.View>(R.id.layout_edit_mix_amounts)
+        val etCash = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_edit_cash_amount)
+        val etQris = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_edit_qris_amount)
+        val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_edit_notes)
 
         tvTitle.text = "Detail Transaksi #${transaction.id}"
+
+        // Date Picker Setup
+        var tempSelectedDate = transaction.dateTimestamp
+        val sdf = java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault())
+        tvEditDate.text = sdf.format(java.util.Date(tempSelectedDate))
+        
+        tvEditDate.setOnClickListener {
+            val calendar = java.util.Calendar.getInstance()
+            calendar.timeInMillis = tempSelectedDate
+            
+            android.app.DatePickerDialog(requireContext(), { _, year, month, day ->
+                val timeCalendar = java.util.Calendar.getInstance()
+                timeCalendar.timeInMillis = tempSelectedDate
+                
+                android.app.TimePickerDialog(requireContext(), { _, hour, minute ->
+                    val resultCalendar = java.util.Calendar.getInstance()
+                    resultCalendar.set(year, month, day, hour, minute)
+                    tempSelectedDate = resultCalendar.timeInMillis
+                    tvEditDate.text = sdf.format(resultCalendar.time)
+                }, timeCalendar.get(java.util.Calendar.HOUR_OF_DAY), timeCalendar.get(java.util.Calendar.MINUTE), true).show()
+                
+            }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH)).show()
+        }
+
+        // Cashier Spinner Setup
+        val cashiers = arrayOf("Admin", "Intan", "Gina")
+        val cashierAdapter = android.widget.ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, cashiers)
+        cashierAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinnerCashier.adapter = cashierAdapter
+        val cashierIndex = cashiers.indexOf(transaction.cashierName)
+        if (cashierIndex != -1) spinnerCashier.setSelection(cashierIndex)
+
+        // Payment Method Spinner Setup
+        val paymentMethods = if (transaction.isPaidOff) {
+            arrayOf("Cash", "QRIS", "Mix")
+        } else {
+            arrayOf("DP-Cash", "DP-QRIS")
+        }
+        val paymentAdapter = android.widget.ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, paymentMethods)
+        paymentAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinnerPaymentMethod.adapter = paymentAdapter
+        val paymentIndex = paymentMethods.indexOf(transaction.paymentMethod)
+        if (paymentIndex != -1) spinnerPaymentMethod.setSelection(paymentIndex)
+
+        // Setup currency formatter for Mix inputs
+        com.example.helmfaras.utils.CurrencyUtils.setupCurrencyFormat(etCash)
+        com.example.helmfaras.utils.CurrencyUtils.setupCurrencyFormat(etQris)
+
+        // Adapter to calculate item list
+        val editAdapter = com.example.helmfaras.ui.adapter.EditTransactionAdapter()
+
+        spinnerPaymentMethod.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                val selected = paymentMethods[position]
+                if (selected == "Mix") {
+                    layoutMixAmounts.visibility = android.view.View.VISIBLE
+                    if (transaction.paymentMethod == "Mix") {
+                        etCash.setText(com.example.helmfaras.utils.CurrencyUtils.formatIndonesian(transaction.cashAmount))
+                        etQris.setText(com.example.helmfaras.utils.CurrencyUtils.formatIndonesian(transaction.qrisAmount))
+                    } else {
+                        var newTotal = 0.0
+                        editAdapter.currentItems.forEach { newTotal += (it.priceSnapshot * it.quantity) }
+                        etCash.setText(com.example.helmfaras.utils.CurrencyUtils.formatIndonesian(newTotal))
+                        etQris.setText("0")
+                    }
+                } else {
+                    layoutMixAmounts.visibility = android.view.View.GONE
+                }
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
+        // Set notes input
+        etNotes.setText(transaction.notes ?: "")
 
         val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
             .setView(dialogView)
         val dialog = builder.create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
 
-        val editAdapter = com.example.helmfaras.ui.adapter.EditTransactionAdapter()
         rvItems.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(requireContext())
         rvItems.adapter = editAdapter
 
         btnClose.setOnClickListener { dialog.dismiss() }
         
         btnDelete.setOnClickListener {
-             androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle("Hapus Transaksi?")
-                .setMessage("Apakah Anda yakin ingin menghapus transaksi ini? Stok tidak akan dikembalikan secara otomatis.")
-                .setPositiveButton("Hapus") { _, _ ->
-                    viewModel.deleteTransaction(transaction.id)
-                    android.widget.Toast.makeText(requireContext(), "Transaksi Dihapus", android.widget.Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                }
-                .setNegativeButton("Batal", null)
-                .show()
+            SecurityUtils.showPasswordConfirmationDialog(requireContext()) {
+                androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setTitle("Hapus Transaksi?")
+                    .setMessage("Apakah Anda yakin ingin menghapus transaksi ini? Stok tidak akan dikembalikan secara otomatis.")
+                    .setPositiveButton("Hapus") { _, _ ->
+                        viewModel.deleteTransaction(transaction.id)
+                        android.widget.Toast.makeText(requireContext(), "Transaksi Dihapus", android.widget.Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
         }
         
         btnSave.setOnClickListener {
             val items = editAdapter.currentItems
-            viewModel.updateTransactionPrice(transaction.id, items)
-            android.widget.Toast.makeText(requireContext(), "Transaksi Diperbarui", android.widget.Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+            val selectedCashier = spinnerCashier.selectedItem.toString()
+            val selectedPaymentMethod = spinnerPaymentMethod.selectedItem.toString()
+            val notesText = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+            
+            var newTotal = 0.0
+            items.forEach { newTotal += (it.priceSnapshot * it.quantity) }
+            
+            var cashAmt = 0.0
+            var qrisAmt = 0.0
+            
+            when (selectedPaymentMethod) {
+                "Cash" -> {
+                    cashAmt = newTotal
+                    qrisAmt = 0.0
+                }
+                "QRIS" -> {
+                    cashAmt = 0.0
+                    qrisAmt = newTotal
+                }
+                "Mix" -> {
+                    val cashInput = com.example.helmfaras.utils.CurrencyUtils.cleanNumberString(etCash.text.toString()).toDoubleOrNull() ?: 0.0
+                    val qrisInput = com.example.helmfaras.utils.CurrencyUtils.cleanNumberString(etQris.text.toString()).toDoubleOrNull() ?: 0.0
+                    
+                    if (kotlin.math.abs((cashInput + qrisInput) - newTotal) > 0.01) {
+                        android.widget.Toast.makeText(requireContext(), "Total Cash + QRIS harus sama dengan total transaksi (Rp " + com.example.helmfaras.utils.CurrencyUtils.formatIndonesian(newTotal) + ")", android.widget.Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    cashAmt = cashInput
+                    qrisAmt = qrisInput
+                }
+                "DP-Cash" -> {
+                    cashAmt = transaction.dpAmount
+                    qrisAmt = 0.0
+                }
+                "DP-QRIS" -> {
+                    cashAmt = 0.0
+                    qrisAmt = transaction.dpAmount
+                }
+            }
+            
+            SecurityUtils.showPasswordConfirmationDialog(requireContext()) {
+                viewModel.updateTransaction(
+                    headerId = transaction.id,
+                    newDateTimestamp = tempSelectedDate,
+                    newCashierName = selectedCashier,
+                    newPaymentMethod = selectedPaymentMethod,
+                    newCashAmount = cashAmt,
+                    newQrisAmount = qrisAmt,
+                    newNotes = notesText,
+                    items = items
+                )
+                android.widget.Toast.makeText(requireContext(), "Transaksi Diperbarui", android.widget.Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
         }
 
         // Fetch Items
@@ -504,16 +648,18 @@ class KasFragment : Fragment() {
             dialogBinding.btnCancel.text = "Hapus"
             dialogBinding.btnCancel.setTextColor(android.graphics.Color.parseColor("#D32F2F"))
             dialogBinding.btnCancel.setOnClickListener {
-                androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                    .setTitle("Hapus?")
-                    .setMessage("Hapus data ini?")
-                    .setPositiveButton("Hapus") { _, _ ->
-                        viewModel.deleteExpense(expense!!.id)
-                        refreshData()
-                        dialog.dismiss()
-                    }
-                    .setNegativeButton("Batal", null)
-                    .show()
+                SecurityUtils.showPasswordConfirmationDialog(requireContext()) {
+                    androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle("Hapus?")
+                        .setMessage("Hapus data ini?")
+                        .setPositiveButton("Hapus") { _, _ ->
+                            viewModel.deleteExpense(expense!!.id)
+                            refreshData()
+                            dialog.dismiss()
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                }
             }
         }
         

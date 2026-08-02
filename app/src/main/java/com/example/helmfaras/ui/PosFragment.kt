@@ -133,6 +133,9 @@ class PosFragment : Fragment() {
                 },
                 onUpdatePrice = { item ->
                     showEditCartPriceDialog(item, viewModel)
+                },
+                onUpdateNotes = { item ->
+                    showEditItemNotesDialog(item, viewModel)
                 }
             )
             rvCartInline.layoutManager = LinearLayoutManager(requireContext())
@@ -187,6 +190,21 @@ class PosFragment : Fragment() {
                     showEditCartTotalDialog(viewModel)
                 } else {
                     android.widget.Toast.makeText(requireContext(), "Keranjang Kosong", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            val etTransactionNote = view.findViewById<android.widget.EditText>(R.id.et_transaction_note)
+            etTransactionNote?.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    viewModel.setTransactionNotes(s?.toString() ?: "")
+                }
+            })
+            
+            viewModel.transactionNotes.observe(viewLifecycleOwner) { notes ->
+                if (etTransactionNote != null && etTransactionNote.text.toString() != notes) {
+                    etTransactionNote.setText(notes)
                 }
             }
 
@@ -286,10 +304,10 @@ class PosFragment : Fragment() {
         // Cashier selection cards binding
         val cardAdmin = dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_cashier_admin)
         val cardIntan = dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_cashier_intan)
-        val cardAzizah = dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_cashier_azizah)
+        val cardGina = dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_cashier_gina)
         val tvAdmin = dialogView.findViewById<TextView>(R.id.tv_cashier_admin)
         val tvIntan = dialogView.findViewById<TextView>(R.id.tv_cashier_intan)
-        val tvAzizah = dialogView.findViewById<TextView>(R.id.tv_cashier_azizah)
+        val tvGina = dialogView.findViewById<TextView>(R.id.tv_cashier_gina)
 
         var selectedCashier = "Admin"
         val density = resources.displayMetrics.density
@@ -306,9 +324,9 @@ class PosFragment : Fragment() {
             cardIntan.strokeWidth = inactiveWidth
             tvIntan.setTextColor(android.graphics.Color.parseColor("#757575"))
 
-            cardAzizah.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0E0E0")))
-            cardAzizah.strokeWidth = inactiveWidth
-            tvAzizah.setTextColor(android.graphics.Color.parseColor("#757575"))
+            cardGina.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0E0E0")))
+            cardGina.strokeWidth = inactiveWidth
+            tvGina.setTextColor(android.graphics.Color.parseColor("#757575"))
 
             // Set active selection styling
             when (selectedCashier) {
@@ -322,10 +340,10 @@ class PosFragment : Fragment() {
                     cardIntan.strokeWidth = activeWidth
                     tvIntan.setTextColor(android.graphics.Color.parseColor("#212121"))
                 }
-                "Azizah" -> {
-                    cardAzizah.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#212121")))
-                    cardAzizah.strokeWidth = activeWidth
-                    tvAzizah.setTextColor(android.graphics.Color.parseColor("#212121"))
+                "Gina" -> {
+                    cardGina.setStrokeColor(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#212121")))
+                    cardGina.strokeWidth = activeWidth
+                    tvGina.setTextColor(android.graphics.Color.parseColor("#212121"))
                 }
             }
         }
@@ -339,8 +357,8 @@ class PosFragment : Fragment() {
             selectedCashier = "Intan"
             updateCashierUI()
         }
-        cardAzizah.setOnClickListener {
-            selectedCashier = "Azizah"
+        cardGina.setOnClickListener {
+            selectedCashier = "Gina"
             updateCashierUI()
         }
 
@@ -384,6 +402,8 @@ class PosFragment : Fragment() {
         val btnCancel = dialogView.findViewById<View>(R.id.btn_dp_cancel)
         val btnConfirm = dialogView.findViewById<android.widget.Button>(R.id.btn_dp_confirm)
         val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_dp_notes)
+        etNotes.setText(viewModel.transactionNotes.value ?: "")
+        val rgPrintCount = dialogView.findViewById<android.widget.RadioGroup>(R.id.rg_print_count)
         
         // Shortcut Buttons Logic
         val btnMinus10k = dialogView.findViewById<android.view.View>(R.id.btn_dp_minus_10k)
@@ -456,9 +476,10 @@ class PosFragment : Fragment() {
             if (!isManualDate) selectedTransactionDate = System.currentTimeMillis()
 
             val notes = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+            val printCount = if (rgPrintCount?.checkedRadioButtonId == R.id.rb_print_2) 2 else 1
             viewModel.checkoutPaymentDp(dp, paymentMethod, selectedTransactionDate, notes, cashierName = cashierName) { header, items ->
                 activity?.runOnUiThread {
-                    com.example.helmfaras.utils.PrintHelper.showPrintPreview(requireContext(), header, items)
+                    com.example.helmfaras.utils.PrintHelper.printDirect(requireContext(), header, items, printCount)
                 }
             }
 
@@ -478,38 +499,40 @@ class PosFragment : Fragment() {
 
     private fun showConfirmationDialog(viewModel: MainViewModel, paymentMethod: String, cashierName: String) {
          val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_checkout_confirmation, null)
-         val btnCancel = dialogView.findViewById<View>(R.id.btn_dialog_cancel)
-         val btnConfirm = dialogView.findViewById<View>(R.id.btn_dialog_confirm)
+         val btnPrint1 = dialogView.findViewById<android.view.View>(R.id.btn_print_1)
+         val btnPrint2 = dialogView.findViewById<android.view.View>(R.id.btn_print_2)
          val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_checkout_notes)
+         etNotes.setText(viewModel.transactionNotes.value ?: "")
 
          val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
-            .setView(dialogView)
+             .setView(dialogView)
          val dialog = builder.create()
          dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
          
-         btnCancel.setOnClickListener { dialog.dismiss() }
-         btnConfirm.setOnClickListener {
-            
-            // USE LIVE TIME if not Manual Date
-            if (!isManualDate) {
-                selectedTransactionDate = System.currentTimeMillis()
-            }
+         val performCheckout = { printCount: Int ->
+             // USE LIVE TIME if not Manual Date
+             if (!isManualDate) {
+                 selectedTransactionDate = System.currentTimeMillis()
+             }
+              
+             val notes = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+             viewModel.checkoutPayment(paymentMethod, dateTimestamp = selectedTransactionDate, notes = notes, cashierName = cashierName) { header, items ->
+                 activity?.runOnUiThread {
+                     com.example.helmfaras.utils.PrintHelper.printDirect(requireContext(), header, items, printCount)
+                 }
+             }
+             android.widget.Toast.makeText(requireContext(), "Transaksi $paymentMethod Berhasil", android.widget.Toast.LENGTH_SHORT).show()
              
-            val notes = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
-            viewModel.checkoutPayment(paymentMethod, dateTimestamp = selectedTransactionDate, notes = notes, cashierName = cashierName) { header, items ->
-                activity?.runOnUiThread {
-                    com.example.helmfaras.utils.PrintHelper.showPrintPreview(requireContext(), header, items)
-                }
-            }
-            android.widget.Toast.makeText(requireContext(), "Transaksi $paymentMethod Berhasil", android.widget.Toast.LENGTH_SHORT).show()
-            
-            // Reset date to today after success to avoid accidental repeat backdating
-            selectedTransactionDate = System.currentTimeMillis()
-            isManualDate = false
-            view?.findViewById<TextView>(R.id.tv_pos_date)?.text = "Hari Ini"
-            
-            dialog.dismiss()
+             // Reset date to today after success to avoid accidental repeat backdating
+             selectedTransactionDate = System.currentTimeMillis()
+             isManualDate = false
+             view?.findViewById<TextView>(R.id.tv_pos_date)?.text = "Hari Ini"
+             
+             dialog.dismiss()
          }
+
+         btnPrint1.setOnClickListener { performCheckout(1) }
+         btnPrint2.setOnClickListener { performCheckout(2) }
          
          dialog.show()
     }
@@ -523,6 +546,8 @@ class PosFragment : Fragment() {
         val btnCancel = dialogView.findViewById<View>(R.id.btn_cancel_mix)
         val btnPay = dialogView.findViewById<View>(R.id.btn_confirm_mix)
         val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_mix_notes)
+        etNotes.setText(viewModel.transactionNotes.value ?: "")
+        val rgPrintCount = dialogView.findViewById<android.widget.RadioGroup>(R.id.rg_print_count)
 
         // Shortcut Buttons Logic
         val btnMinus10k = dialogView.findViewById<android.view.View>(R.id.btn_mix_minus_10k)
@@ -616,9 +641,10 @@ class PosFragment : Fragment() {
             }
             
             val notes = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+            val printCount = if (rgPrintCount?.checkedRadioButtonId == R.id.rb_print_2) 2 else 1
             viewModel.checkoutPayment("Mix", cash, qris, dateTimestamp = selectedTransactionDate, notes = notes, cashierName = cashierName) { header, items ->
                 activity?.runOnUiThread {
-                    com.example.helmfaras.utils.PrintHelper.showPrintPreview(requireContext(), header, items)
+                    com.example.helmfaras.utils.PrintHelper.printDirect(requireContext(), header, items, printCount)
                 }
             }
             android.widget.Toast.makeText(requireContext(), "Transaksi Mix Berhasil", android.widget.Toast.LENGTH_SHORT).show()
@@ -1021,6 +1047,33 @@ class PosFragment : Fragment() {
         }
 
         btnCancel.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun showEditItemNotesDialog(item: MainViewModel.CartItem, viewModel: MainViewModel) {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_edit_item_note, null)
+        val tvProductTitle = dialogView.findViewById<TextView>(R.id.tv_product_title)
+        val etNotes = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.et_item_note)
+        val btnSave = dialogView.findViewById<View>(R.id.btn_confirm)
+        val btnCancel = dialogView.findViewById<View>(R.id.btn_cancel)
+
+        val builder = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setView(dialogView)
+        val dialog = builder.create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        tvProductTitle.text = "Masukkan catatan untuk ${item.productName}"
+        etNotes.setText(item.notes ?: "")
+        etNotes.requestFocus()
+
+        btnSave.setOnClickListener {
+            val noteText = etNotes.text.toString().trim().takeIf { it.isNotEmpty() }
+            viewModel.updateCartItemNotes(item, noteText)
+            dialog.dismiss()
+        }
+
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         dialog.show()
     }
 

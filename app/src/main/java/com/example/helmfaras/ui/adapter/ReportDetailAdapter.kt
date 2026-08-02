@@ -24,7 +24,7 @@ class ReportDetailAdapter(private val isIncomeMode: Boolean) : RecyclerView.Adap
     private val expandedGroups = mutableSetOf<String>()
 
     sealed class DisplayItem {
-        data class Header(val title: String, val count: Int, val totalAmount: Double, val isExpanded: Boolean) : DisplayItem()
+        data class Header(val title: String, val count: Int, val totalAmount: Double, val totalProfit: Double, val isExpanded: Boolean) : DisplayItem()
         data class Child(val item: ReportItem, val isLast: Boolean) : DisplayItem()
     }
 
@@ -37,14 +37,15 @@ class ReportDetailAdapter(private val isIncomeMode: Boolean) : RecyclerView.Adap
         val grouped = rawItems.groupBy { it.description }
         val newDisplayList = mutableListOf<DisplayItem>()
 
-        // Sort groups by total amount descending
-        val sortedGroups = grouped.entries.sortedByDescending { it.value.sumOf { item -> item.amount } }
+        // Sort groups by total amount descending, then by total profit
+        val sortedGroups = grouped.entries.sortedByDescending { it.value.sumOf { item -> if (item.amount != 0.0) item.amount else item.profit } }
 
         for ((groupName, items) in sortedGroups) {
-            val total = items.sumOf { it.amount }
+            val totalAmt = items.sumOf { it.amount }
+            val totalProf = items.sumOf { it.profit }
             val isExpanded = expandedGroups.contains(groupName)
             
-            newDisplayList.add(DisplayItem.Header(groupName, items.size, total, isExpanded))
+            newDisplayList.add(DisplayItem.Header(groupName, items.size, totalAmt, totalProf, isExpanded))
             
             if (isExpanded) {
                 items.sortedByDescending { it.timestamp }.forEachIndexed { index, item ->
@@ -102,10 +103,15 @@ class ReportDetailAdapter(private val isIncomeMode: Boolean) : RecyclerView.Adap
             tvName.text = item.title
             tvCount.text = "${item.count} Transaksi"
             
-            val prefix = if (isIncomeMode) "+" else "-"
-            val color = if (isIncomeMode) 0xFF2E7D32.toInt() else 0xFFC62828.toInt() // Green : Red
+            val (totalStr, color) = when {
+                !isIncomeMode -> Pair("- Rp ${String.format("%,.0f", item.totalAmount).replace(",", ".")}", 0xFFC62828.toInt())
+                item.totalAmount > 0 -> Pair("+ Rp ${String.format("%,.0f", item.totalAmount).replace(",", ".")}", 0xFF2E7D32.toInt())
+                item.totalAmount < 0 -> Pair("- Rp ${String.format("%,.0f", kotlin.math.abs(item.totalAmount)).replace(",", ".")}", 0xFFC62828.toInt())
+                item.totalProfit < 0 -> Pair("- Rp ${String.format("%,.0f", kotlin.math.abs(item.totalProfit)).replace(",", ".")}", 0xFFC62828.toInt())
+                else -> Pair("Rp 0", 0xFF757575.toInt())
+            }
             
-            tvTotal.text = "$prefix Rp ${String.format("%,.0f", item.totalAmount).replace(",", ".")}"
+            tvTotal.text = totalStr
             tvTotal.setTextColor(color)
             
             // Icon rotation
@@ -136,10 +142,19 @@ class ReportDetailAdapter(private val isIncomeMode: Boolean) : RecyclerView.Adap
                 binding.tvSubDetail.visibility = android.view.View.VISIBLE
             }
             
-            val prefix = if (item.isIncome) "+" else "-"
-            val color = if (item.isIncome) 0xFF2E7D32.toInt() else 0xFFC62828.toInt()
+            val (prefix, color) = when {
+                !item.isIncome || item.amount < 0 -> Pair("-", 0xFFC62828.toInt())
+                item.amount > 0 -> Pair("+", 0xFF2E7D32.toInt())
+                else -> Pair("", 0xFF757575.toInt())
+            }
             
-            binding.tvAmount.text = "$prefix Rp ${String.format("%,.0f", item.amount).replace(",", ".")}"
+            val amountStr = when {
+                !item.isIncome -> "- Rp ${String.format("%,.0f", item.amount).replace(",", ".")}"
+                item.amount < 0 -> "- Rp ${String.format("%,.0f", kotlin.math.abs(item.amount)).replace(",", ".")}"
+                item.amount > 0 -> "+ Rp ${String.format("%,.0f", item.amount).replace(",", ".")}"
+                else -> "Rp 0"
+            }
+            binding.tvAmount.text = amountStr
             binding.tvAmount.setTextColor(color)
             
             val dateFormat = SimpleDateFormat("dd/MM, HH:mm", Locale.getDefault())

@@ -1,6 +1,7 @@
 package com.example.helmfaras.ui
 
 import com.example.helmfaras.utils.CurrencyUtils
+import com.example.helmfaras.utils.SecurityUtils
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -28,11 +29,13 @@ class ProductListFragment : Fragment() {
     private lateinit var viewModel: MainViewModel
     private var printWebView: WebView? = null // Reference to prevent GC during printing
     
+    private var sharePdfAfterPermission = false
+    
     private val requestStoragePermissionLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
         if (isGranted) {
-            exportToPdf()
+            exportToPdf(sharePdfAfterPermission)
         } else {
             android.widget.Toast.makeText(
                 requireContext(),
@@ -78,7 +81,16 @@ class ProductListFragment : Fragment() {
 
         // Export PDF logic
         view.findViewById<View>(R.id.btn_export_pdf).setOnClickListener {
-            checkPermissionAndExportPdf()
+            SecurityUtils.showPasswordConfirmationDialog(requireContext()) {
+                showPdfOptionMenu()
+            }
+        }
+
+        // Sync Cloud logic
+        view.findViewById<View>(R.id.btn_sync_cloud)?.setOnClickListener {
+            android.widget.Toast.makeText(requireContext(), "Memulai sinkronisasi dengan Firebase Cloud...", android.widget.Toast.LENGTH_SHORT).show()
+            viewModel.syncExistingLocalDataToFirebase()
+            android.widget.Toast.makeText(requireContext(), "Proses kirim data ke Firebase selesai!", android.widget.Toast.LENGTH_LONG).show()
         }
 
         // OBSERVERS
@@ -276,10 +288,25 @@ class ProductListFragment : Fragment() {
         dialog.show()
     }
 
-    private fun checkPermissionAndExportPdf() {
+    private fun showPdfOptionMenu() {
+        val options = arrayOf("Cetak PDF (Print)", "Bagikan PDF (Share)")
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Opsi PDF")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> checkPermissionAndExportPdf(shouldShare = false)
+                    1 -> checkPermissionAndExportPdf(shouldShare = true)
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun checkPermissionAndExportPdf(shouldShare: Boolean) {
+        sharePdfAfterPermission = shouldShare
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             // Android 10+: No permission needed
-            exportToPdf()
+            exportToPdf(shouldShare)
         } else {
             // Android 9 and below: Check permission
             if (androidx.core.content.ContextCompat.checkSelfPermission(
@@ -287,14 +314,14 @@ class ProductListFragment : Fragment() {
                     android.Manifest.permission.WRITE_EXTERNAL_STORAGE
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
-                exportToPdf()
+                exportToPdf(shouldShare)
             } else {
                 requestStoragePermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
         }
     }
     
-    private fun exportToPdf() {
+    private fun exportToPdf(shouldShare: Boolean) {
         lifecycleScope.launch {
             try {
                 val masters = viewModel.getAllMasters()
@@ -413,7 +440,12 @@ class ProductListFragment : Fragment() {
                 webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
                 webView.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        createPdfFromWebView(webView)
+                        if (shouldShare) {
+                            val fileName = "Database_Modal_Barang_${System.currentTimeMillis()}"
+                            com.example.helmfaras.utils.PdfShareHelper.sharePdfFromWebView(requireContext(), webView, fileName)
+                        } else {
+                            createPdfFromWebView(webView)
+                        }
                     }
                 }
             } catch (e: Exception) {

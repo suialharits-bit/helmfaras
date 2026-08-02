@@ -11,63 +11,111 @@ import com.example.helmfaras.data.local.entity.TransactionHeader
 import com.example.helmfaras.data.local.entity.TransactionItem
 import com.example.helmfaras.data.repository.HelmRepository
 import com.example.helmfaras.data.repository.FirebaseRepository
+import com.example.helmfaras.data.repository.FirebaseRealtimeRepository
 import kotlinx.coroutines.launch
 import android.util.Log
 
 class MainViewModel(
-    private val roomRepository: HelmRepository,
-    private val repository: FirebaseRepository
+    private val repository: HelmRepository,
+    private val firebaseRepository: FirebaseRepository,
+    private val firebaseRealtimeRepository: FirebaseRealtimeRepository = FirebaseRealtimeRepository(
+        com.google.firebase.database.FirebaseDatabase.getInstance("https://galeryhelmet-default-rtdb.asia-southeast1.firebasedatabase.app")
+    )
 ) : ViewModel() {
+
+    fun syncExistingLocalDataToFirebase() {
+        viewModelScope.launch {
+            try {
+                val roomMasters = repository.getAllMasters()
+                val roomVariants = repository.getAllVariants()
+                val roomHeaders = repository.getAllTransactions()
+                val roomExpenses = repository.getAllExpenses()
+
+                roomMasters.forEach { firebaseRealtimeRepository.saveProductMaster(it) }
+                roomVariants.forEach { firebaseRealtimeRepository.saveProductVariant(it) }
+                roomHeaders.forEach { header ->
+                    val items = repository.getTransactionItems(header.id)
+                    firebaseRealtimeRepository.saveTransaction(header, items)
+                }
+                roomExpenses.forEach { firebaseRealtimeRepository.saveExpense(it) }
+                Log.d("Sync", "Semua data lama lokal berhasil diunggah ke Realtime Database!")
+            } catch (e: Exception) {
+                Log.e("Sync", "Gagal upload data lama lokal ke Realtime Database: ${e.message}", e)
+            }
+        }
+    }
 
     fun migrateDataFromRoomToFirebase(onComplete: (Int, Int, Int) -> Unit) {
         viewModelScope.launch {
-            val roomMasters = roomRepository.getAllMasters()
-            val roomVariants = roomRepository.getAllVariants()
-            val roomHeaders = roomRepository.getAllTransactions()
-            val roomExpenses = roomRepository.getAllExpenses()
+            val roomMasters = repository.getAllMasters()
+            val roomHeaders = repository.getAllTransactions()
 
-            if (roomMasters.isEmpty()) {
-                onComplete(0, 0, 0)
+            if (roomMasters.isEmpty() && roomHeaders.isEmpty()) {
+                // Local DB is empty, pull from Realtime Database
+                try {
+                    val fbMasters = firebaseRealtimeRepository.getAllMasters()
+                    val fbVariants = firebaseRealtimeRepository.getAllVariants()
+                    val fbHeaders = firebaseRealtimeRepository.getAllTransactions()
+                    val fbItems = firebaseRealtimeRepository.getAllTransactionItems()
+                    val fbExpenses = firebaseRealtimeRepository.getAllExpenses()
+
+                    var restoredMasters = 0
+                    var restoredTransactions = 0
+                    var restoredExpenses = 0
+
+                    fbMasters.forEach {
+                        repository.addProductMaster(it)
+                        restoredMasters++
+                    }
+                    fbVariants.forEach {
+                        repository.addProductVariant(it)
+                    }
+                    fbHeaders.forEach { header ->
+                        val items = fbItems.filter { it.transactionId == header.id }
+                        repository.saveTransaction(header, items)
+                        restoredTransactions++
+                    }
+                    fbExpenses.forEach {
+                        repository.addExpense(it)
+                        restoredExpenses++
+                    }
+
+                    loadMasters()
+                    loadPosProducts()
+                    loadHistory()
+                    loadExpenses(date = System.currentTimeMillis())
+                    loadCashBalance()
+
+                    onComplete(restoredMasters, restoredTransactions, restoredExpenses)
+                } catch (e: Exception) {
+                    Log.e("Migration", "Gagal restore dari Realtime DB: ${e.message}", e)
+                    onComplete(0, 0, 0)
+                }
                 return@launch
             }
 
-            // Ambil ID yang sudah ada di Firestore untuk menghindari duplikasi
-            val fbMasterIds = try {
-                repository.getAllMasters().map { it.id }.toSet()
-            } catch (e: Exception) {
-                Log.e("Migration", "Gagal ambil data Firestore: ${e.message}")
-                onComplete(0, 0, 0)
-                return@launch
-            }
-            val fbVariantIds = try {
-                repository.getAllVariants().map { it.id }.toSet()
-            } catch (e: Exception) { emptySet() }
-            val fbHeaderIds = try {
-                repository.getAllTransactions().map { it.id }.toSet()
-            } catch (e: Exception) { emptySet() }
-            val fbExpenseIds = try {
-                repository.getAllExpenses().map { it.id }.toSet()
-            } catch (e: Exception) { emptySet() }
+            // If local DB has data, upload to Realtime Database
+            val roomVariants = repository.getAllVariants()
+            val roomExpenses = repository.getAllExpenses()
 
-            // Upload hanya yang belum ada di Firestore (merge by ID)
             var uploadedMasters = 0
             var uploadedHeaders = 0
             var uploadedExpenses = 0
 
-            roomMasters.filter { it.id !in fbMasterIds }.forEach {
-                repository.addProductMaster(it)
+            roomMasters.forEach {
+                firebaseRealtimeRepository.saveProductMaster(it)
                 uploadedMasters++
             }
-            roomVariants.filter { it.id !in fbVariantIds }.forEach {
-                repository.addProductVariant(it)
+            roomVariants.forEach {
+                firebaseRealtimeRepository.saveProductVariant(it)
             }
-            roomHeaders.filter { it.id !in fbHeaderIds }.forEach { header ->
-                val items = roomRepository.getTransactionItems(header.id)
-                repository.saveTransaction(header, items)
+            roomHeaders.forEach { header ->
+                val items = repository.getTransactionItems(header.id)
+                firebaseRealtimeRepository.saveTransaction(header, items)
                 uploadedHeaders++
             }
-            roomExpenses.filter { it.id !in fbExpenseIds }.forEach {
-                repository.addExpense(it)
+            roomExpenses.forEach {
+                firebaseRealtimeRepository.saveExpense(it)
                 uploadedExpenses++
             }
 
@@ -143,7 +191,8 @@ class MainViewModel(
         val variant: ProductVariant,
         val productName: String, 
         val qty: Int,
-        val customPrice: Double? = null // Custom price for discounts/special pricing
+        val customPrice: Double? = null, // Custom price for discounts/special pricing
+        val notes: String? = null
     ) {
         // Get effective price (custom if set, otherwise variant price)
         fun getEffectivePrice(): Double = customPrice ?: variant.price
@@ -151,6 +200,17 @@ class MainViewModel(
     
     private val _cartItems = MutableLiveData<List<CartItem>>(emptyList())
     val cartItems: LiveData<List<CartItem>> = _cartItems
+
+    private val _transactionNotes = MutableLiveData<String>("")
+    val transactionNotes: LiveData<String> = _transactionNotes
+
+    fun setTransactionNotes(notes: String) {
+        _transactionNotes.value = notes
+    }
+
+    fun clearTransactionNotes() {
+        _transactionNotes.value = ""
+    }
 
     private val _totalPrice = MutableLiveData(0.0)
     val totalPrice: LiveData<Double> = _totalPrice
@@ -334,6 +394,7 @@ class MainViewModel(
         headers.sortedByDescending { it.dateTimestamp }.forEach { header ->
             val items = repository.getTransactionItems(header.id)
             val type = if (header.isPaidOff) "Lunas" else "DP/Cicilan"
+            val itemsSum = items.sumOf { it.priceSnapshot * it.quantity }
             
             items.forEach { item ->
                 val cost = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else 0.0
@@ -352,6 +413,25 @@ class MainViewModel(
                 sb.append("$revenue;")
                 sb.append("$totalCost;")
                 sb.append("$profit;")
+                val itemNotes = if (!item.notes.isNullOrEmpty()) " [Catatan Item: ${item.notes}]" else ""
+                val combinedNotes = "${header.notes ?: ""}$itemNotes".trim()
+                sb.append("${combinedNotes.replace("\n", " ")};")
+                sb.append("\n")
+            }
+            
+            val discount = header.totalAmount - itemsSum
+            if (kotlin.math.abs(discount) > 0.01) {
+                val label = if (discount < 0) "Diskon Transaksi" else "Penyesuaian Transaksi"
+                sb.append("${sdf.format(java.util.Date(header.dateTimestamp))};")
+                sb.append("${header.cashierName};")
+                sb.append("$type;")
+                sb.append("$label;;")
+                sb.append("1;")
+                sb.append("$discount;")
+                sb.append("0.0;")
+                sb.append("$discount;")
+                sb.append("0.0;")
+                sb.append("$discount;")
                 sb.append("${(header.notes ?: "").replace("\n", " ")};")
                 sb.append("\n")
             }
@@ -428,8 +508,22 @@ class MainViewModel(
     fun addProduct(brand: String, model: String, variants: List<ProductVariant>) {
         viewModelScope.launch {
             val masterId = repository.addProductMaster(ProductMaster(brand = brand, modelName = model))
+            val masterObj = ProductMaster(id = masterId.toInt(), brand = brand, modelName = model)
+            try {
+                firebaseRepository.addProductMaster(masterObj)
+                firebaseRealtimeRepository.saveProductMaster(masterObj)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal addProductMaster ke Firebase: ${e.message}")
+            }
             variants.forEach { variant ->
-                repository.addProductVariant(variant.copy(masterId = masterId.toInt()))
+                val variantId = repository.addProductVariant(variant.copy(masterId = masterId.toInt()))
+                val variantObj = variant.copy(id = variantId.toInt(), masterId = masterId.toInt())
+                try {
+                    firebaseRepository.addProductVariant(variantObj)
+                    firebaseRealtimeRepository.saveProductVariant(variantObj)
+                } catch (e: Exception) {
+                    Log.e("Firebase", "Gagal addProductVariant ke Firebase: ${e.message}")
+                }
             }
             loadMasters() // Refresh
         }
@@ -437,7 +531,14 @@ class MainViewModel(
     
     fun addVariant(variant: ProductVariant, onComplete: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.addProductVariant(variant)
+            val variantId = repository.addProductVariant(variant)
+            val variantObj = variant.copy(id = variantId.toInt())
+            try {
+                firebaseRepository.addProductVariant(variantObj)
+                firebaseRealtimeRepository.saveProductVariant(variantObj)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal addVariant ke Firebase: ${e.message}")
+            }
             onComplete()
             loadPosProducts() // Refresh main grid if needed
         }
@@ -446,23 +547,49 @@ class MainViewModel(
     // Cart Logic
     fun updateProductMaster(id: Int, brand: String, model: String) = viewModelScope.launch {
         repository.updateProductMaster(id, brand, model)
+        val masterObj = ProductMaster(id = id, brand = brand, modelName = model)
+        try {
+            firebaseRepository.updateProductMaster(id, brand, model)
+            firebaseRealtimeRepository.saveProductMaster(masterObj)
+        } catch (e: Exception) {
+            Log.e("Firebase", "Gagal updateProductMaster ke Firebase: ${e.message}")
+        }
         loadPosProducts() // Refresh list
     }
 
     fun updateProductVariant(id: Int, price: Double, cost: Double, stock: Int) = viewModelScope.launch {
         repository.updateProductVariant(id, price, cost, stock)
+        try {
+            firebaseRepository.updateProductVariant(id, price, cost, stock)
+            // Fetch updated variant to save into Realtime Database
+            allVariants.value?.find { it.id == id }?.let {
+                firebaseRealtimeRepository.saveProductVariant(it.copy(price = price, costPrice = cost, stock = stock))
+            }
+        } catch (e: Exception) {
+            Log.e("Firebase", "Gagal updateProductVariant ke Firebase: ${e.message}")
+        }
         loadPosProducts() // Refresh list
     }
     
     fun deleteProduct(masterId: Int) = viewModelScope.launch {
-        // Simple delete master (cascade expected or manual delete variants? Room generic @Relation doesn't cascade automatically usually unless FK set)
-        // Let's assume we maintain integrity or just delete master for now
         repository.deleteProductMaster(masterId)
+        try {
+            firebaseRepository.deleteProductMaster(masterId)
+            firebaseRealtimeRepository.deleteProductMaster(masterId)
+        } catch (e: Exception) {
+            Log.e("Firebase", "Gagal deleteProductMaster ke Firebase: ${e.message}")
+        }
         loadPosProducts()
     }
 
     fun deleteProductVariant(variantId: Int) = viewModelScope.launch {
         repository.deleteProductVariant(variantId)
+        try {
+            firebaseRepository.deleteProductVariant(variantId)
+            firebaseRealtimeRepository.deleteProductVariant(variantId)
+        } catch (e: Exception) {
+            Log.e("Firebase", "Gagal deleteProductVariant ke Firebase: ${e.message}")
+        }
         loadPosProducts()
     }
 
@@ -495,6 +622,7 @@ class MainViewModel(
     fun clearCart() {
         customTotalPrice = null
         _cartItems.value = emptyList()
+        clearTransactionNotes()
         calculateTotal()
     }
     
@@ -550,6 +678,17 @@ class MainViewModel(
         }
     }
 
+    fun updateCartItemNotes(item: CartItem, notes: String?) {
+        val currentList = _cartItems.value?.toMutableList() ?: return
+        val index = currentList.indexOfFirst { it.variant.id == item.variant.id }
+        
+        if (index != -1) {
+            val existing = currentList[index]
+            currentList[index] = existing.copy(notes = notes)
+            _cartItems.value = currentList
+        }
+    }
+
     fun addToCartByMaster(masterId: Int) {
         viewModelScope.launch {
             val variants = repository.getVariantsByMaster(masterId)
@@ -589,7 +728,8 @@ class MainViewModel(
                     },
                     priceSnapshot = it.getEffectivePrice(), // Use effective price which includes custom changes
                     costPriceSnapshot = it.variant.costPrice,
-                    quantity = it.qty
+                    quantity = it.qty,
+                    notes = it.notes
                 )
             }
             
@@ -608,6 +748,17 @@ class MainViewModel(
             
             val savedId = repository.saveTransaction(finalHeader, transactionItems)
             val completeHeader = finalHeader.copy(id = savedId) // include the ID
+
+            // Mirror to Firestore and Firebase Realtime Database (background)
+            launch {
+                try {
+                    val itemsWithId = repository.getTransactionItems(savedId)
+                    firebaseRepository.saveTransaction(completeHeader, itemsWithId)
+                    firebaseRealtimeRepository.saveTransaction(completeHeader, itemsWithId)
+                } catch (e: Exception) {
+                    Log.e("Firebase", "Gagal saveTransaction ke Firebase: ${e.message}")
+                }
+            }
 
             onPrintReady?.invoke(completeHeader, transactionItems)
             
@@ -730,14 +881,70 @@ class MainViewModel(
     fun updateTransactionPrice(headerId: Int, items: List<TransactionItem>) {
         viewModelScope.launch {
             repository.updateTransactionPrice(headerId, items)
+            try {
+                firebaseRepository.updateTransactionPrice(headerId, items)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal updateTransactionPrice ke Firestore: ${e.message}")
+            }
             loadHistory() // Refresh history list
             loadCashBalance() // Refresh saldo
+        }
+    }
+
+    fun updateTransaction(
+        headerId: Int,
+        newDateTimestamp: Long,
+        newCashierName: String,
+        newPaymentMethod: String,
+        newCashAmount: Double,
+        newQrisAmount: Double,
+        newNotes: String?,
+        items: List<TransactionItem>
+    ) {
+        viewModelScope.launch {
+            try {
+                var newTotal = 0.0
+                items.forEach { item ->
+                    repository.updateTransactionItemPrice(item.id, item.priceSnapshot)
+                    newTotal += (item.priceSnapshot * item.quantity)
+                }
+
+                val currentHeader = repository.getHeaderById(headerId) ?: return@launch
+                val updatedHeader = currentHeader.copy(
+                    dateTimestamp = newDateTimestamp,
+                    cashierName = newCashierName,
+                    paymentMethod = newPaymentMethod,
+                    notes = newNotes,
+                    totalAmount = newTotal,
+                    cashAmount = newCashAmount,
+                    qrisAmount = newQrisAmount
+                )
+
+                repository.updateTransactionHeader(updatedHeader)
+
+                try {
+                    val firebaseItems = repository.getTransactionItems(headerId)
+                    firebaseRepository.saveTransaction(updatedHeader, firebaseItems)
+                } catch (e: Exception) {
+                    Log.e("Firebase", "Gagal sync updateTransaction ke Firestore: ${e.message}")
+                }
+
+                loadHistory()
+                loadCashBalance()
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Gagal updateTransaction: ${e.message}", e)
+            }
         }
     }
 
     fun deleteTransaction(headerId: Int) {
         viewModelScope.launch {
             repository.deleteTransaction(headerId)
+            try {
+                firebaseRepository.deleteTransaction(headerId)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal deleteTransaction ke Firestore: ${e.message}")
+            }
             loadHistory() // Refresh list
             loadCashBalance() // Refresh saldo
         }
@@ -811,6 +1018,17 @@ class MainViewModel(
 
             val savedId = repository.saveTransaction(exchangeHeader, transactionItems)
             val completeHeader = exchangeHeader.copy(id = savedId)
+
+            // Mirror to Firestore (background)
+            launch {
+                try {
+                    val itemsWithId = repository.getTransactionItems(savedId)
+                    firebaseRepository.saveTransaction(completeHeader, itemsWithId)
+                } catch (e: Exception) {
+                    Log.e("Firebase", "Gagal processExchangeMulti ke Firestore: ${e.message}")
+                }
+            }
+
             onComplete?.invoke(completeHeader, transactionItems)
             loadHistory()
             loadCashBalance()
@@ -849,7 +1067,8 @@ class MainViewModel(
                     },
                     priceSnapshot = it.getEffectivePrice(),
                     costPriceSnapshot = it.variant.costPrice,
-                    quantity = it.qty
+                    quantity = it.qty,
+                    notes = it.notes
                 )
             }
 
@@ -871,6 +1090,16 @@ class MainViewModel(
 
             val savedId = repository.saveTransaction(finalHeader, transactionItems)
             val completeHeader = finalHeader.copy(id = savedId)
+
+            // Mirror to Firestore (background)
+            launch {
+                try {
+                    val itemsWithId = repository.getTransactionItems(savedId)
+                    firebaseRepository.saveTransaction(completeHeader, itemsWithId)
+                } catch (e: Exception) {
+                    Log.e("Firebase", "Gagal checkoutPaymentDp ke Firestore: ${e.message}")
+                }
+            }
 
             onPrintReady?.invoke(completeHeader, transactionItems)
 
@@ -914,6 +1143,20 @@ class MainViewModel(
                 cash = newCash,
                 qris = newQris
             )
+
+            // Mirror to Firestore
+            try {
+                firebaseRepository.updateDpStatus(
+                    id = headerId,
+                    dp = totalAmount,
+                    paid = true,
+                    cash = newCash,
+                    qris = newQris
+                )
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal lunasiDP ke Firestore: ${e.message}")
+            }
+
             loadCashBalance() // Update saldo kas
             loadHistory()     // Refresh riwayat
             onComplete()
@@ -923,21 +1166,29 @@ class MainViewModel(
     // Expense Functions
     fun addExpense(date: Long, amount: Double, desc: String, isIncome: Boolean, paymentMethod: String = "Cash", notes: String? = null) {
         viewModelScope.launch {
-            repository.addExpense(com.example.helmfaras.data.local.entity.Expense(
+            val expense = com.example.helmfaras.data.local.entity.Expense(
                 dateTimestamp = date, 
                 amount = amount, 
                 description = desc, 
                 notes = notes,
                 isIncome = isIncome,
                 paymentMethod = paymentMethod
-            ))
+            )
+            val expenseId = repository.addExpense(expense)
+            val completeExpense = expense.copy(id = expenseId.toInt())
+            try {
+                firebaseRepository.addExpense(completeExpense)
+                firebaseRealtimeRepository.saveExpense(completeExpense)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal addExpense ke Firebase: ${e.message}")
+            }
             // Fragment will reload with correct date range after this
         }
     }
     
     fun updateExpense(id: Int, date: Long, amount: Double, desc: String, isIncome: Boolean, paymentMethod: String = "Cash", notes: String? = null) {
         viewModelScope.launch {
-            repository.updateExpense(com.example.helmfaras.data.local.entity.Expense(
+            val expense = com.example.helmfaras.data.local.entity.Expense(
                 id = id, 
                 dateTimestamp = date, 
                 amount = amount, 
@@ -945,7 +1196,14 @@ class MainViewModel(
                 notes = notes, 
                 isIncome = isIncome,
                 paymentMethod = paymentMethod
-            ))
+            )
+            repository.updateExpense(expense)
+            try {
+                firebaseRepository.updateExpense(expense)
+                firebaseRealtimeRepository.saveExpense(expense)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal updateExpense ke Firebase: ${e.message}")
+            }
             // Fragment will reload with correct date range after this
         }
     }
@@ -953,6 +1211,12 @@ class MainViewModel(
     fun deleteExpense(id: Int) {
         viewModelScope.launch {
             repository.deleteExpense(id)
+            try {
+                firebaseRepository.deleteExpense(id)
+                firebaseRealtimeRepository.deleteExpense(id)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal deleteExpense ke Firebase: ${e.message}")
+            }
             // Fragment will reload with correct date range after this
         }
     }
@@ -1019,7 +1283,8 @@ class MainViewModel(
 
             val allVariants = repository.getAllVariants()
 
-            val transactionIds = currentTransactions.map { it.id }
+            val exchangeOrigIds = currentTransactions.filter { it.isExchange && it.originalTransactionId != 0 }.map { it.originalTransactionId }
+            val transactionIds = (currentTransactions.map { it.id } + exchangeOrigIds).distinct()
             val allItems = if (transactionIds.isNotEmpty()) {
                 repository.getItemsForTransactions(transactionIds)
             } else {
@@ -1038,33 +1303,74 @@ class MainViewModel(
                 }
                 
                 var totalRealizedProfit = 0.0
-                var detailString = items.joinToString("\n") { item ->
-                    val costPrice = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else {
-                        // Fallback logic for legacy data
-                        allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
-                    }
-                    val itemTotalProfit = (item.priceSnapshot - costPrice) * item.quantity
-                    // Pro-rate the profit for each item based on current payment
-                    val realizedItemProfit = if (header.totalAmount > 0) {
-                        (paymentReceived / header.totalAmount) * itemTotalProfit
-                    } else itemTotalProfit
-                    
-                    totalRealizedProfit += realizedItemProfit
+                var detailString = ""
 
-                    "${item.productNameSnapshot} (${item.quantity})\n" +
-                    "Realisasi Untung: Rp ${String.format("%,.0f", realizedItemProfit).replace(",", ".")}"
+                if (header.isExchange) {
+                    val oldItems = if (header.originalTransactionId != 0) {
+                        itemsGroupedByTransaction[header.originalTransactionId] ?: emptyList()
+                    } else emptyList()
+
+                    val oldCostSum = oldItems.sumOf { item ->
+                        val vCost = allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
+                        val cost = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else if (vCost > 0) vCost else 0.0
+                        cost * item.quantity
+                    }
+
+                    val newCostSum = items.sumOf { item ->
+                        val vCost = allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
+                        val cost = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else if (vCost > 0) vCost else 0.0
+                        cost * item.quantity
+                    }
+
+                    totalRealizedProfit = paymentReceived + oldCostSum - newCostSum
+
+                    val itemSummary = items.joinToString("\n") { "${it.productNameSnapshot} (${it.quantity})" }
+                    val untungLabel = if (totalRealizedProfit >= 0) "Realisasi Untung Tukar: Rp ${String.format("%,.0f", totalRealizedProfit).replace(",", ".")}" else "Realisasi Rugi Tukar: Rp ${String.format("%,.0f", -totalRealizedProfit).replace(",", ".")}"
+                    detailString = "$itemSummary\n$untungLabel"
+                } else {
+                    val proration = if (header.totalAmount > 0) paymentReceived / header.totalAmount else 1.0
+                    detailString = items.joinToString("\n") { item ->
+                        val vCost = allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
+                        val costPrice = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else if (vCost > 0) vCost else 0.0
+                        val itemTotalProfit = (item.priceSnapshot - costPrice) * item.quantity
+                        val realizedItemProfit = proration * itemTotalProfit
+                        
+                        totalRealizedProfit += realizedItemProfit
+
+                        val itemUntungLabel = if (realizedItemProfit >= 0) "Realisasi Untung: Rp ${String.format("%,.0f", realizedItemProfit).replace(",", ".")}" else "Realisasi Rugi: Rp ${String.format("%,.0f", -realizedItemProfit).replace(",", ".")}"
+                        "${item.productNameSnapshot} (${item.quantity})\n$itemUntungLabel"
+                    }
+                    
+                    val itemsSum = items.sumOf { it.priceSnapshot * it.quantity }
+                    val discount = header.totalAmount - itemsSum
+                    if (kotlin.math.abs(discount) > 0.01) {
+                        val realizedDiscount = proration * discount
+                        totalRealizedProfit += realizedDiscount
+                        val discountLabel = if (realizedDiscount < 0) {
+                            "Diskon Transaksi: -Rp ${String.format("%,.0f", -realizedDiscount).replace(",", ".")}"
+                        } else {
+                            "Penyesuaian Transaksi: +Rp ${String.format("%,.0f", realizedDiscount).replace(",", ".")}"
+                        }
+                        detailString = "$detailString\n$discountLabel"
+                    }
                 }
 
                 // Add DP Label and Payment status
                 val isPartial = !header.isPaidOff || (header.dpAmount > 0 && header.cashAmount + header.qrisAmount < header.totalAmount)
-                if (isPartial) {
+                if (isPartial && !header.isExchange) {
                     val paidStr = String.format("%,.0f", paymentReceived).replace(",", ".")
                     val totalStr = String.format("%,.0f", header.totalAmount).replace(",", ".")
                     detailString = "[Cicilan/DP: $paidStr / $totalStr]\n$detailString"
                 }
 
+                val desc = when {
+                    header.isExchange -> "Tukar Barang (${if (paymentReceived >= 0) "Lunas" else "Kembalian"})"
+                    isPartial -> "Pemasukan (Sebagian)"
+                    else -> "Penjualan (Lunas)"
+                }
+
                 com.example.helmfaras.ui.adapter.ReportItem(
-                    description = if (isPartial) "Pemasukan (Sebagian)" else "Penjualan (Lunas)",
+                    description = desc,
                     amount = paymentReceived,
                     timestamp = header.dateTimestamp,
                     isIncome = true,
@@ -1098,19 +1404,41 @@ class MainViewModel(
                 totalRevenue += paymentReceived
                 
                 val items = itemsGroupedByTransaction[header.id] ?: emptyList()
-                var potentialTransactionProfit = 0.0
-                items.forEach { item ->
-                    val costPrice = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else {
-                        // Fallback logic for legacy data
-                        allVariants.find { it.id == item.variantId }?.costPrice ?: 0.0
-                    }
-                    potentialTransactionProfit += (item.priceSnapshot - costPrice) * item.quantity
-                }
                 
-                // Realized Profit = (Received / Total) * Potential Profit
-                val realizedTransactionProfit = if (header.totalAmount > 0) {
-                    (paymentReceived / header.totalAmount) * potentialTransactionProfit
-                } else potentialTransactionProfit
+                val realizedTransactionProfit = if (header.isExchange) {
+                    val oldItems = if (header.originalTransactionId != 0) {
+                        itemsGroupedByTransaction[header.originalTransactionId] ?: emptyList()
+                    } else emptyList()
+
+                    val oldCostSum = oldItems.sumOf { item ->
+                        val vCost = allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
+                        val cost = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else if (vCost > 0) vCost else 0.0
+                        cost * item.quantity
+                    }
+
+                    val newCostSum = items.sumOf { item ->
+                        val vCost = allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
+                        val cost = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else if (vCost > 0) vCost else 0.0
+                        cost * item.quantity
+                    }
+
+                    paymentReceived + oldCostSum - newCostSum
+                } else {
+                    var potentialTransactionProfit = 0.0
+                    items.forEach { item ->
+                        val vCost = allVariants.find { v -> v.id == item.variantId }?.costPrice ?: 0.0
+                        val costPrice = if (item.costPriceSnapshot > 0) item.costPriceSnapshot else if (vCost > 0) vCost else 0.0
+                        potentialTransactionProfit += (item.priceSnapshot - costPrice) * item.quantity
+                    }
+                    
+                    val itemsSum = items.sumOf { it.priceSnapshot * it.quantity }
+                    val discount = header.totalAmount - itemsSum
+                    val adjustedPotentialProfit = potentialTransactionProfit + discount
+                    
+                    if (header.totalAmount > 0) {
+                        (paymentReceived / header.totalAmount) * adjustedPotentialProfit
+                    } else adjustedPotentialProfit
+                }
                 
                 totalSalesProfit += realizedTransactionProfit
             }
@@ -1164,6 +1492,11 @@ class MainViewModel(
             val cutoff = calendar.timeInMillis
             
             repository.purgeHistory(cutoff)
+            try {
+                firebaseRepository.purgeHistory(cutoff)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal purgeHistory ke Firestore: ${e.message}")
+            }
             
             // Refresh counts/data
             loadExpenses(date = System.currentTimeMillis())
@@ -1183,6 +1516,11 @@ class MainViewModel(
             val end = calendar.timeInMillis - 1
             
             repository.purgeHistoryInRange(start, end)
+            try {
+                firebaseRepository.purgeHistoryInRange(start, end)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal purgeHistoryInRange ke Firestore: ${e.message}")
+            }
             
             // Refresh
             loadExpenses(date = System.currentTimeMillis())
@@ -1194,6 +1532,11 @@ class MainViewModel(
     fun purgeDataInRange(start: Long, end: Long, onComplete: () -> Unit) {
         viewModelScope.launch {
             repository.purgeHistoryInRange(start, end)
+            try {
+                firebaseRepository.purgeHistoryInRange(start, end)
+            } catch (e: Exception) {
+                Log.e("Firebase", "Gagal purgeHistoryInRange ke Firestore: ${e.message}")
+            }
             
             // Refresh
             loadExpenses(date = System.currentTimeMillis())
@@ -1261,7 +1604,9 @@ class HelmViewModelFactory(
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(MainViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return MainViewModel(roomRepository, firebaseRepository) as T
+            val rtdb = com.google.firebase.database.FirebaseDatabase.getInstance("https://galeryhelmet-default-rtdb.asia-southeast1.firebasedatabase.app")
+            val firebaseRealtimeRepo = com.example.helmfaras.data.repository.FirebaseRealtimeRepository(rtdb)
+            return MainViewModel(roomRepository, firebaseRepository, firebaseRealtimeRepo) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

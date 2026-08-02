@@ -20,8 +20,8 @@ class HelmRepository(
         return productDao.insertMaster(master)
     }
 
-    suspend fun addProductVariant(variant: ProductVariant) {
-        productDao.insertVariant(variant)
+    suspend fun addProductVariant(variant: ProductVariant): Long {
+        return productDao.insertVariant(variant)
     }
 
     suspend fun getAllMasters(): List<ProductMaster> {
@@ -134,6 +134,14 @@ class HelmRepository(
         }
     }
 
+    suspend fun updateTransactionHeader(header: TransactionHeader) {
+        transactionDao.updateHeader(header)
+    }
+
+    suspend fun updateTransactionItemPrice(itemId: Int, price: Double) {
+        transactionDao.updateItemPrice(itemId, price)
+    }
+
     // === DP (Down Payment) Methods ===
     suspend fun updateDpStatus(id: Int, dp: Double, paid: Boolean, cash: Double, qris: Double) {
         transactionDao.updateDpStatus(id, dp, paid, cash, qris)
@@ -174,7 +182,7 @@ class HelmRepository(
     }
 
     // Expense Methods
-    suspend fun addExpense(expense: Expense) = expenseDao.insertExpense(expense)
+    suspend fun addExpense(expense: Expense): Long = expenseDao.insertExpense(expense)
 
     suspend fun getAllExpenses() = expenseDao.getAllExpenses()
 

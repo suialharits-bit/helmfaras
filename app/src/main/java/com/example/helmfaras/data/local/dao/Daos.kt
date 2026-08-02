@@ -13,7 +13,7 @@ import com.example.helmfaras.data.local.entity.Expense
 @Dao
 interface ExpenseDao {
     @Insert
-    suspend fun insertExpense(expense: Expense)
+    suspend fun insertExpense(expense: Expense): Long
 
     @Query("SELECT * FROM expenses ORDER BY dateTimestamp DESC")
     suspend fun getAllExpenses(): List<Expense>
@@ -47,7 +47,7 @@ interface ProductDao {
     suspend fun insertMaster(master: ProductMaster): Long
 
     @Insert
-    suspend fun insertVariant(variant: ProductVariant)
+    suspend fun insertVariant(variant: ProductVariant): Long
 
     @Query("SELECT * FROM product_master")
     suspend fun getAllMasters(): List<ProductMaster>
@@ -99,6 +99,9 @@ interface TransactionDao {
     @Insert
     suspend fun insertItems(items: List<TransactionItem>)
 
+    @androidx.room.Update
+    suspend fun updateHeader(header: TransactionHeader)
+
     @Query("SELECT * FROM transaction_header ORDER BY dateTimestamp DESC")
     suspend fun getAllTransactions(): List<TransactionHeader>
 
@@ -110,6 +113,9 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transaction_header WHERE id = :id LIMIT 1")
     suspend fun getHeaderById(id: Int): TransactionHeader?
+
+    @Query("SELECT COUNT(*) FROM transaction_header WHERE dateTimestamp BETWEEN :start AND :end AND id <= :id")
+    suspend fun getDailySequenceCount(start: Long, end: Long, id: Int): Int
 
     @Query("UPDATE transaction_header SET totalAmount = :newTotal WHERE id = :id")
     suspend fun updateHeaderTotal(id: Int, newTotal: Double)

@@ -184,6 +184,43 @@
                 android:textColor="@color/black"/>
         </com.google.android.material.textfield.TextInputLayout>
 
+        <!-- Pilihan Jumlah Struk -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Jumlah Cetak Struk"
+            android:textSize="13sp"
+            android:textColor="#757575"
+            android:layout_gravity="start"
+            android:layout_marginBottom="8dp"/>
+
+        <RadioGroup
+            android:id="@+id/rg_print_count"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="24dp">
+
+            <RadioButton
+                android:id="@+id/rb_print_1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="1 Struk"
+                android:textSize="15sp"
+                android:textColor="@color/black"
+                android:checked="true"/>
+
+            <RadioButton
+                android:id="@+id/rb_print_2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="2 Struk"
+                android:textColor="@color/black"
+                android:textSize="15sp"/>
+        </RadioGroup>
+
         <!-- Actions -->
         <LinearLayout
             android:layout_width="match_parent"

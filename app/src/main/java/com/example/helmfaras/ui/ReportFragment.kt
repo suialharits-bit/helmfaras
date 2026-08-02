@@ -16,6 +16,7 @@ import com.example.helmfaras.ui.adapter.ReportDetailAdapter
 import com.example.helmfaras.ui.adapter.ReportItem
 import com.example.helmfaras.ui.adapter.TopProductAdapter
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.helmfaras.utils.SecurityUtils
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -32,11 +33,13 @@ class ReportFragment : Fragment() {
     private var currentFilterYear: Int = -1
     private var printWebView: android.webkit.WebView? = null // Reference to prevent GC during printing
     
+    private var sharePdfAfterPermission = false
+    
     private val requestStoragePermissionLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
         if (isGranted) {
-            exportToPdf()
+            exportToPdf(sharePdfAfterPermission)
         } else {
             android.widget.Toast.makeText(
                 requireContext(),
@@ -75,6 +78,7 @@ class ReportFragment : Fragment() {
         setupFilter()
         setupPrintButton()
         setupExcelButton()
+        setupSyncButton()
         setupMaintenanceButton()
         
         // Initial load: default ke Hari Ini
@@ -120,13 +124,78 @@ class ReportFragment : Fragment() {
     
     private fun setupPrintButton() {
         binding.btnPrintReport.setOnClickListener {
-            checkPermissionAndExportPdf()
+            SecurityUtils.showPasswordConfirmationDialog(requireContext()) {
+                showPdfOptionMenu()
+            }
         }
+    }
+
+    private fun showPdfOptionMenu() {
+        val options = arrayOf("Cetak Laporan (Print)", "Bagikan PDF (Share)")
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Opsi PDF")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> checkPermissionAndExportPdf(shouldShare = false)
+                    1 -> checkPermissionAndExportPdf(shouldShare = true)
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
     
     private fun setupExcelButton() {
         binding.btnExportExcel.setOnClickListener {
-            exportToExcel()
+            SecurityUtils.showPasswordConfirmationDialog(requireContext()) {
+                exportToExcel()
+            }
+        }
+    }
+
+    private fun setupSyncButton() {
+        binding.btnSyncData.setOnClickListener {
+            runManualSync()
+        }
+    }
+
+    private fun runManualSync() {
+        val progressDialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("⏳ Sinkronisasi Data")
+            .setMessage("Sedang sinkronisasi data dengan server...\nMohon tunggu dan jangan tutup aplikasi.")
+            .setCancelable(false)
+            .create()
+
+        progressDialog.show()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                viewModel.migrateDataFromRoomToFirebase { masterCount, transCount, expenseCount ->
+                    progressDialog.dismiss()
+
+                    val msg = buildString {
+                        if (masterCount > 0 || transCount > 0 || expenseCount > 0) {
+                            append("✅ Data berhasil disinkronisasi!\n")
+                            if (masterCount > 0) append("• $masterCount produk baru\n")
+                            if (transCount > 0) append("• $transCount transaksi baru\n")
+                            if (expenseCount > 0) append("• $expenseCount catatan kas baru")
+                        } else {
+                            append("✅ Semua data sudah sinkron, tidak ada yang baru.")
+                        }
+                    }
+                    androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle("Sinkronisasi Selesai")
+                        .setMessage(msg)
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                progressDialog.dismiss()
+                android.widget.Toast.makeText(
+                    requireContext(),
+                    "Error sinkronisasi: ${e.message}",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
     
@@ -279,10 +348,11 @@ class ReportFragment : Fragment() {
             .show()
     }
 
-    private fun checkPermissionAndExportPdf() {
+    private fun checkPermissionAndExportPdf(shouldShare: Boolean) {
+        sharePdfAfterPermission = shouldShare
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             // Android 10+: No permission needed
-            exportToPdf()
+            exportToPdf(shouldShare)
         } else {
             // Android 9 and below: Check permission
             if (androidx.core.content.ContextCompat.checkSelfPermission(
@@ -290,14 +360,14 @@ class ReportFragment : Fragment() {
                     android.Manifest.permission.WRITE_EXTERNAL_STORAGE
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
-                exportToPdf()
+                exportToPdf(shouldShare)
             } else {
                 requestStoragePermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
         }
     }
     
-    private fun exportToPdf() {
+    private fun exportToPdf(shouldShare: Boolean) {
         val periodText = binding.tvCurrentDate.text.toString()
         val revenue = viewModel.revenue.value ?: 0.0
         val expenses = viewModel.totalExpenses.value ?: 0.0
@@ -341,10 +411,28 @@ class ReportFragment : Fragment() {
                 val headerRow = "<tr class='group-row'><td>$dateKey <span style='font-weight:normal; font-size:10px; color:#555; margin-left:8px;'>(Omset Kotor: <span style='color:#2E7D32; font-weight:bold;'>Rp ${String.format("%,.0f", dailyOmset).replace(",", ".")}</span> | Laba Kotor: <span style='color:$profitColor;'>Rp ${String.format("%,.0f", dailyProfit).replace(",", ".")}</span>$expenseHtml)</span></td><td align='right'></td></tr>"
                 val itemRows = items.sortedByDescending { it.timestamp }.joinToString("") { item ->
                     val noteHtml = if (!item.notes.isNullOrEmpty()) "<br>Note: ${item.notes}" else ""
-                    val detailHtml = if (!item.subDetail.isNullOrEmpty()) " - ${item.subDetail.replace("\n", " | ")}" else ""
-                    val prefix = if (item.isIncome) "+ " else "- "
-                    val color = if (item.isIncome) "#2E7D32" else "#C62828"
-                    "<tr class='detail-row'><td>${item.description}$detailHtml$noteHtml<br><span class='time'>${timeOnlySdf.format(java.util.Date(item.timestamp))}</span></td><td align='right' style='color:$color; font-weight:bold;'>$prefix${String.format("%,.0f", item.amount).replace(",", ".")}</td></tr>"
+                    val detailHtml = if (!item.subDetail.isNullOrEmpty()) {
+                        val formattedSub = item.subDetail
+                            .replace("Realisasi Rugi Tukar:", "<span style='color:#C62828; font-weight:bold;'>Realisasi Rugi Tukar:</span>")
+                            .replace("Realisasi Rugi:", "<span style='color:#C62828; font-weight:bold;'>Realisasi Rugi:</span>")
+                            .replace("\n", " | ")
+                        " - $formattedSub"
+                    } else ""
+                    
+                    val (prefix, color) = when {
+                        !item.isIncome || item.amount < 0 -> Pair("- ", "#C62828")
+                        item.amount > 0 -> Pair("+ ", "#2E7D32")
+                        else -> Pair("", "#757575")
+                    }
+                    
+                    val displayAmount = when {
+                        !item.isIncome -> "- ${String.format("%,.0f", item.amount).replace(",", ".")}"
+                        item.amount < 0 -> "- ${String.format("%,.0f", kotlin.math.abs(item.amount)).replace(",", ".")}"
+                        item.amount > 0 -> "+ ${String.format("%,.0f", item.amount).replace(",", ".")}"
+                        else -> "0"
+                    }
+
+                    "<tr class='detail-row'><td>${item.description}$detailHtml$noteHtml<br><span class='time'>${timeOnlySdf.format(java.util.Date(item.timestamp))}</span></td><td align='right' style='color:$color; font-weight:bold;'>$displayAmount</td></tr>"
                 }
                 headerRow + itemRows
             }
@@ -480,7 +568,12 @@ class ReportFragment : Fragment() {
         
         webView.setWebViewClient(object : android.webkit.WebViewClient() {
             override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                createPdfFromWebView(webView)
+                if (shouldShare) {
+                    val fileName = "Laporan_${periodText.replace(" ", "_").replace("(", "").replace(")", "")}_${System.currentTimeMillis()}"
+                    com.example.helmfaras.utils.PdfShareHelper.sharePdfFromWebView(requireContext(), webView, fileName)
+                } else {
+                    createPdfFromWebView(webView)
+                }
             }
         })
     }
@@ -544,6 +637,11 @@ class ReportFragment : Fragment() {
     }
 
     private fun updateExpenseAdapter() {
+        if (currentFilterMode == "Bulanan") {
+            binding.rvExpenseList.visibility = View.GONE
+        } else {
+            binding.rvExpenseList.visibility = View.VISIBLE
+        }
         val nonReporting = listOf("Uang Masuk", "Uang Keluar")
         val expenses = viewModel.expenses.value?.filter { !it.isIncome && it.description !in nonReporting }?.map {
             ReportItem(it.description, it.amount, it.dateTimestamp, false, notes = it.notes)

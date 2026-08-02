@@ -182,7 +182,8 @@ class FirebaseRepository(private val firestore: FirebaseFirestore) {
                 "variantSnapshot" to item.variantSnapshot,
                 "priceSnapshot" to item.priceSnapshot,
                 "costPriceSnapshot" to item.costPriceSnapshot,
-                "quantity" to item.quantity
+                "quantity" to item.quantity,
+                "notes" to item.notes
             )
             firestore.collection("transaction_item").document(newItemId.toString()).set(itemData).await()
         }
@@ -216,7 +217,8 @@ class FirebaseRepository(private val firestore: FirebaseFirestore) {
             variantSnapshot = doc.getString("variantSnapshot") ?: "",
             priceSnapshot = doc.getDouble("priceSnapshot") ?: 0.0,
             costPriceSnapshot = doc.getDouble("costPriceSnapshot") ?: 0.0,
-            quantity = doc.getLong("quantity")?.toInt() ?: 0
+            quantity = doc.getLong("quantity")?.toInt() ?: 0,
+            notes = doc.getString("notes")
         )
     }
 
@@ -256,6 +258,11 @@ class FirebaseRepository(private val firestore: FirebaseFirestore) {
             .whereEqualTo("transactionId", headerId)
             .get()
             .await()
+        return snapshot.documents.map { mapItem(it) }
+    }
+
+    suspend fun getAllTransactionItems(): List<TransactionItem> {
+        val snapshot = firestore.collection("transaction_item").get().await()
         return snapshot.documents.map { mapItem(it) }
     }
 
@@ -313,6 +320,24 @@ class FirebaseRepository(private val firestore: FirebaseFirestore) {
             "qrisAmount" to qris
         )
         firestore.collection("transaction_header").document(id.toString()).update(data).await()
+    }
+
+    suspend fun updateTransactionHeader(header: TransactionHeader) {
+        val headerData = mapOf(
+            "id" to header.id,
+            "dateTimestamp" to header.dateTimestamp,
+            "totalAmount" to header.totalAmount,
+            "paymentMethod" to header.paymentMethod,
+            "cashAmount" to header.cashAmount,
+            "qrisAmount" to header.qrisAmount,
+            "dpAmount" to header.dpAmount,
+            "isPaidOff" to header.isPaidOff,
+            "notes" to header.notes,
+            "cashierName" to header.cashierName,
+            "isExchange" to header.isExchange,
+            "originalTransactionId" to header.originalTransactionId
+        )
+        firestore.collection("transaction_header").document(header.id.toString()).set(headerData).await()
     }
 
     suspend fun getPendingDpTransactions(): List<TransactionHeader> {

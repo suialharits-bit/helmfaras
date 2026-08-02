@@ -47,65 +47,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ── Auto-migrate data dari Room (lokal) ke Firestore ──
-        runAutoMigration()
-    }
-
-    /**
-     * Otomatis mengecek apakah Firestore masih kosong tapi Room punya data.
-     * Jika iya, tampilkan dialog loading dan upload semua data ke Firestore.
-     * Cukup berjalan sekali — jika Firestore sudah ada data, langsung skip.
-     */
-    private fun runAutoMigration() {
-        val db = AppDatabase.getDatabase(this)
-        val roomRepository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
-        val firebaseRepository = FirebaseRepository(FirebaseFirestore.getInstance())
-        val factory = HelmViewModelFactory(roomRepository, firebaseRepository)
-        val viewModel = ViewModelProvider(this, factory)[MainViewModel::class.java]
-
-        val progressDialog = AlertDialog.Builder(this)
-            .setTitle("⏳ Sinkronisasi Data")
-            .setMessage("Mengupload data lokal ke server...\nMohon tunggu dan jangan tutup aplikasi.")
-            .setCancelable(false)
-            .create()
-
-        lifecycleScope.launch {
+        // Initialize Realtime Sync Engine (HP 1 <-> HP 2)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                // Cek dulu apakah Room punya data — kalau tidak, tidak perlu apa-apa
-                val roomMasters = roomRepository.getAllMasters()
-                if (roomMasters.isEmpty()) {
-                    Log.d("Migration", "Room kosong, skip migrasi")
-                    return@launch
-                }
+                val db = AppDatabase.getDatabase(applicationContext)
+                val roomRepository = HelmRepository(db.productDao(), db.transactionDao(), db.expenseDao())
+                val rtdb = com.google.firebase.database.FirebaseDatabase.getInstance("https://galeryhelmet-default-rtdb.asia-southeast1.firebasedatabase.app")
+                val firebaseRealtimeRepo = com.example.helmfaras.data.repository.FirebaseRealtimeRepository(rtdb)
 
-                // Room punya data → jalankan migrasi (merge by ID, aman dijalankan berulang)
-                Log.d("Migration", "Room punya ${roomMasters.size} produk, mulai sinkronisasi...")
-                progressDialog.show()
+                val syncManager = com.example.helmfaras.data.sync.RealtimeSyncManager(
+                    roomRepository,
+                    firebaseRealtimeRepo
+                )
+                syncManager.startSync()
 
-                viewModel.migrateDataFromRoomToFirebase { masterCount, transCount, expenseCount ->
-                    progressDialog.dismiss()
-
-                    if (masterCount > 0 || transCount > 0 || expenseCount > 0) {
-                        val msg = buildString {
-                            append("✅ Data berhasil disinkronisasi!\n")
-                            if (masterCount > 0) append("• $masterCount produk baru\n")
-                            if (transCount > 0) append("• $transCount transaksi baru\n")
-                            if (expenseCount > 0) append("• $expenseCount catatan kas baru")
-                        }
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("Sinkronisasi Selesai")
-                            .setMessage(msg)
-                            .setPositiveButton("OK", null)
-                            .show()
-                        Log.d("Migration", "Sinkronisasi selesai: $masterCount produk, $transCount transaksi, $expenseCount expenses")
-                    } else {
-                        Log.d("Migration", "Semua data sudah sinkron, tidak ada yang baru")
-                    }
-                }
-
-            } catch (e: Exception) {
-                progressDialog.dismiss()
-                Log.e("Migration", "Error sinkronisasi: ${e.message}", e)
+                Log.d("MainActivity", "Realtime Sync Engine successfully started")
+            } catch (e: Throwable) {
+                Log.e("MainActivity", "Error starting Realtime Sync Engine: ${e.message}", e)
             }
         }
     }

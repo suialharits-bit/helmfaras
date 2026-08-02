@@ -14,32 +14,26 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="32dp"
+        android:padding="24dp"
         android:gravity="center_horizontal">
 
         <ImageView
-            android:layout_width="72dp"
-            android:layout_height="72dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:src="@drawable/ic_shopping_cart"
             app:tint="@color/gray_primary"
             android:background="@drawable/bg_circle_light_green"
-            android:padding="18dp"
-            android:layout_marginBottom="24dp"/>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Konfirmasi Pembayaran"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="@color/black"
+            android:padding="12dp"
             android:layout_marginBottom="12dp"/>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="24dp"
-            android:lineSpacingExtra="4dp"/>
+            android:text="Konfirmasi Pembayaran"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="@color/black"
+            android:layout_marginBottom="16dp"/>
 
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="match_parent"
@@ -48,7 +42,7 @@
             style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
             app:hintTextColor="@color/black"
             android:textColorHint="@color/black"
-            android:layout_marginBottom="24dp">
+            android:layout_marginBottom="20dp">
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/et_checkout_notes"
                 android:layout_width="match_parent"
@@ -57,6 +51,7 @@
                 android:textColor="@color/black"/>
         </com.google.android.material.textfield.TextInputLayout>
 
+        <!-- Direct Actions: 1 Struk or 2 Struk -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -64,31 +59,31 @@
             android:weightSum="2">
 
             <Button
-                android:id="@+id/btn_dialog_cancel"
+                android:id="@+id/btn_print_1"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
-                android:text="Batal"
-                android:textColor="@color/black"
-                android:textSize="16sp"
-                android:backgroundTint="#F5F5F5"
+                android:layout_marginEnd="6dp"
+                android:text="Cetak 1 Struk"
+                android:textColor="@color/white"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:backgroundTint="@color/gray_primary"
                 app:cornerRadius="16dp"
-                android:layout_marginEnd="12dp"
-                style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
                 android:textAllCaps="false"/>
 
             <Button
-                android:id="@+id/btn_dialog_confirm"
+                android:id="@+id/btn_print_2"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
-                android:text="Proses"
-                android:textSize="16sp"
-                android:textStyle="bold"
+                android:layout_marginStart="6dp"
+                android:text="Cetak 2 Struk"
                 android:textColor="@color/white"
+                android:textSize="15sp"
+                android:textStyle="bold"
                 android:backgroundTint="@color/gray_primary"
                 app:cornerRadius="16dp"
-                android:layout_marginStart="12dp"
                 android:textAllCaps="false"/>
         </LinearLayout>
     </LinearLayout>
